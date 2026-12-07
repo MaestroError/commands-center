@@ -6,7 +6,11 @@ import { StatusBadge } from "@/components/tasks/task-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useTaskSubtaskProgressQuery } from "@/hooks/use-tasks-query";
+import {
+  useTaskMutations,
+  useTaskRunFollowupsQuery,
+  useTaskSubtaskProgressQuery,
+} from "@/hooks/use-tasks-query";
 import { buildTemplateEndpointDocs } from "@cc/shared/lib";
 import type {
   BoardTaskStatus,
@@ -32,7 +36,6 @@ import {
   MessageSquareText,
   Pencil,
   Play,
-  RotateCcw,
   Save,
   XCircle,
 } from "lucide-react";
@@ -71,7 +74,6 @@ export function TaskBoard(props: {
   onMove: (task: Task, status: BoardTaskStatus) => void;
   onQueue: (task: Task) => void;
   onReview: (task: Task) => void;
-  onReopen: (task: Task) => void;
   onSelect: (task: Task) => void;
   schedulerStateByTaskId: Map<string, TaskSchedulerState>;
 }) {
@@ -167,7 +169,10 @@ export function TaskBoard(props: {
               <div className="grid min-w-0 gap-3">
                 {columnTasks.map((task) => (
                   <TaskBoardCard
-                    activeRun={props.activeRuns.find((run) => run.taskId === task.id)}
+                    activeRun={
+                      props.activeRuns.find((run) => run.taskId === task.id && !run.subtaskId) ??
+                      props.activeRuns.find((run) => run.taskId === task.id)
+                    }
                     agent={props.agents.find((entry) => entry.id === task.agentId)}
                     currentSearch={props.currentSearch}
                     key={task.id}
@@ -188,7 +193,6 @@ export function TaskBoard(props: {
                     onSaveAsTemplate={() => props.onSaveAsTemplate(task)}
                     onQueue={() => props.onQueue(task)}
                     onReview={() => props.onReview(task)}
-                    onReopen={() => props.onReopen(task)}
                     onSelect={() => props.onSelect(task)}
                     progress={progressByTaskId.get(task.id)}
                     schedulerState={props.schedulerStateByTaskId.get(task.id)}
@@ -220,11 +224,18 @@ function TaskBoardCard(props: {
   onDuplicate: () => void;
   onSaveAsTemplate: () => void;
   onArchive: () => void;
-  onReopen: () => void;
   onSelect: () => void;
 }) {
   const task = props.task;
   const boardStatus = readBoardStatus(task);
+  const waiting = props.activeRun?.status === "waiting";
+  const followups = useTaskRunFollowupsQuery(task.id, props.activeRun?.id, { enabled: waiting });
+  const mutations = useTaskMutations();
+  const pendingWait = followups.data?.find(
+    (reply) =>
+      reply.kind === "scheduled_wait" &&
+      (reply.status === "queued" || (reply.status === "blocked" && !reply.deliveryStartedAt)),
+  );
   const latestRunPath = task.latestRunId
     ? `/tasks/${task.id}/runs/${task.latestRunId}${props.currentSearch}`
     : undefined;
@@ -261,7 +272,7 @@ function TaskBoardCard(props: {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <StatusBadge status={boardStatus} />
+        <StatusBadge status={waiting ? "waiting" : boardStatus} />
         {props.activeRun?.status === "running" ? (
           <StatusBadge status={props.activeRun.status} />
         ) : null}
@@ -278,6 +289,31 @@ function TaskBoardCard(props: {
         ) : null}
       </div>
 
+      {waiting && pendingWait && (
+        <div className="grid gap-2 text-sm">
+          {pendingWait.dueAt && (
+            <p className="text-text-secondary">
+              Resume scheduled for {formatDate(pendingWait.dueAt)}
+            </p>
+          )}
+          <Button
+            variant="secondary"
+            disabled={mutations.cancelRunFollowup.isPending}
+            onClick={() =>
+              mutations.cancelRunFollowup.mutate({
+                taskId: task.id,
+                runId: props.activeRun!.id,
+                id: pendingWait.id,
+              })
+            }
+          >
+            Cancel wait
+          </Button>
+          {mutations.cancelRunFollowup.error && (
+            <p role="alert">{mutations.cancelRunFollowup.error.message}</p>
+          )}
+        </div>
+      )}
       <TaskBoardCardMeta progress={props.progress} task={task} />
 
       <div className="flex flex-wrap gap-2">
@@ -294,7 +330,6 @@ function TaskBoardCard(props: {
           onSaveAsTemplate={props.onSaveAsTemplate}
           onQueue={props.onQueue}
           onReview={props.onReview}
-          onReopen={props.onReopen}
           onSelect={props.onSelect}
           task={task}
         />
@@ -518,7 +553,6 @@ function TaskCardActions(props: {
   onSaveAsTemplate: () => void;
   onQueue: () => void;
   onReview: () => void;
-  onReopen: () => void;
   onSelect: () => void;
 }) {
   if (props.boardStatus === "queued") {
@@ -618,7 +652,7 @@ function TaskCardActions(props: {
   if (props.boardStatus === "done") {
     return (
       <>
-        <TaskCardIconButton icon={RotateCcw} label="Reopen" onClick={props.onReopen} />
+        <TaskCardIconButton icon={Copy} label="Duplicate" onClick={props.onDuplicate} />
         <TaskCardIconButton
           icon={Archive}
           label="Archive"

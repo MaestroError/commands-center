@@ -94,7 +94,7 @@ export function MessageTimeline({
                       <MessageCopyButton copyText={copyText} />
                       <UserMessageMenu
                         onConvert={
-                          onConvertUserMessageToTask
+                          onConvertUserMessageToTask && !msg.automaticOrigin
                             ? () => onConvertUserMessageToTask(msg, msgParts)
                             : undefined
                         }
@@ -103,6 +103,14 @@ export function MessageTimeline({
                     </div>
                   ) : null}
                   <div className="min-w-0">
+                    {msg.automaticOrigin === "scheduled_wait" && (
+                      <p
+                        className="text-sm text-text-secondary"
+                        data-testid="scheduled-wait-origin"
+                      >
+                        CC scheduled wait
+                      </p>
+                    )}
                     {msg.role === "user" ? (
                       <UserMessage
                         message={msg}

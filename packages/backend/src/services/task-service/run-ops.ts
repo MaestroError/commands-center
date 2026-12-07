@@ -13,7 +13,7 @@ import {
   type UpdateTaskRunInput,
   updateTaskRunInputSchema,
 } from "@cc/shared/schemas";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { createId, now } from "../../db/ids.js";
 import { task_run_followups, task_runs, task_subtasks, tasks } from "../../db/schema/index.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../lib/api-error.js";
@@ -361,6 +361,18 @@ export function createTaskRunOps(ctx: TaskServiceContext, service: TaskServiceRe
             })
             .run();
         }
+        if (updated && ["cancelled", "skipped"].includes(updated.status)) {
+          tx.update(task_run_followups)
+            .set({ status: "cancelled", updated_at: now() })
+            .where(
+              and(
+                eq(task_run_followups.run_id, id),
+                eq(task_run_followups.kind, "scheduled_wait"),
+                inArray(task_run_followups.status, ["queued", "blocked"]),
+              ),
+            )
+            .run();
+        }
         return updated;
       });
 
@@ -381,7 +393,15 @@ export function createTaskRunOps(ctx: TaskServiceContext, service: TaskServiceRe
           where: (table, { and, eq, isNull }) =>
             and(eq(table.owner_run_id, id), isNull(table.accepted_at), isNull(table.deleted_at)),
         });
-        if (outstanding) status = "waiting";
+        const pendingWait = await options.db.query.task_run_followups.findFirst({
+          where: (table, { and, eq, inArray }) =>
+            and(
+              eq(table.run_id, id),
+              eq(table.kind, "scheduled_wait"),
+              inArray(table.status, ["queued", "blocked"]),
+            ),
+        });
+        if (outstanding || pendingWait) status = "waiting";
       }
       const run = await service.updateRun(id, { ...input, status });
 

@@ -29,6 +29,28 @@ const reply: TaskRunFollowup = {
 };
 
 describe("task timeline", () => {
+  it("attributes the execution-created entry to CC rather than the specialist", () => {
+    const entry = buildTaskTimeline([run], [], []).find(
+      (item) => item.id === "execution:owner-run",
+    );
+    expect(entry?.title).toBe("CC · Task execution created");
+    expect(entry?.agentId).toBeUndefined();
+  });
+  it("identifies a scheduled wait as automatic task activity", () => {
+    const wait = {
+      ...reply,
+      kind: "scheduled_wait" as const,
+      status: "queued" as const,
+      dueAt: "2026-10-30T11:02:00Z",
+      waitReason: "drive_access",
+      waitAttempt: 1,
+      body: "Your scheduled 60-minute wait is due. Waiting reason: drive_access. Attempt: 1 of 3.",
+      answerBody: undefined,
+    };
+    expect(
+      buildTaskTimeline([run], [wait], []).find((item) => item.id === "reply:reply"),
+    ).toMatchObject({ title: "Scheduled wait", body: wait.body, reply: { dueAt: wait.dueAt } });
+  });
   it.each([
     ["queued", "queued", "queued for the owner's next available turn"],
     ["delivering", "delivering", "CC is delivering"],

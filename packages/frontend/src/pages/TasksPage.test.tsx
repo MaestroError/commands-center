@@ -2052,6 +2052,45 @@ describe("TasksPage", () => {
     });
   });
 
+  it("shows waiting on the owner task card even when a worker is running", async () => {
+    mockFetch({
+      activeRunsPayload: [
+        { ...run, id: "worker-run", subtaskId: "assignment-1", status: "running" },
+        { ...run, status: "waiting" },
+      ],
+      taskPayload: { ...task, status: "queued", latestRunId: "run-1" },
+    });
+    renderWithRouter(<TasksPage />, "/tasks");
+    const card = await screen.findByTestId("task-card-task-1");
+    expect(await within(card).findByText("Waiting")).toBeInTheDocument();
+    expect(within(card).queryByText("Running")).not.toBeInTheDocument();
+  });
+
+  it("cancels a scheduled wait from the outer task card", async () => {
+    const fetchMock = mockFetch({
+      activeRunsPayload: [{ ...run, status: "waiting" }],
+      taskPayload: { ...task, status: "queued", latestRunId: "run-1" },
+      followupsPayload: [
+        {
+          ...pendingFollowup,
+          kind: "scheduled_wait",
+          status: "queued",
+          dueAt: "2026-12-07T16:00:00.000Z",
+          waitReason: "manual_wait_test",
+        },
+      ],
+    });
+    renderWithRouter(<TasksPage />, "/tasks");
+    const card = await screen.findByTestId("task-card-task-1");
+    await userEvent.click(await within(card).findByRole("button", { name: "Cancel wait" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/tasks/task-1/runs/run-1/followups/followup-1",
+        expect.objectContaining({ method: "DELETE" }),
+      ),
+    );
+  });
+
   it("does not show a running badge for queued-only cards", async () => {
     mockFetch({
       activeRunsPayload: [{ ...run, status: "queued" }],
@@ -2116,26 +2155,42 @@ describe("TasksPage", () => {
     expect(await screen.findByText(/Generated/)).toBeInTheDocument();
   });
 
-  it("reopens done cards", async () => {
+  it("duplicates completed cards instead of reopening the original", async () => {
     const fetchMock = mockFetch({
       taskPayload: { ...task, status: "done", doneAt: "2026-01-02T00:00:00.000Z" },
     });
-
     renderWithRouter(<TasksPage />, "/tasks");
-
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Reopen" }));
-
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        "/api/tasks/task-1",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ status: "backlog" }),
-        }),
-      );
-    });
+    await userEvent.click(await screen.findByRole("button", { name: "Duplicate" }));
+    await screen.findByText("Added new task to backlog");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/tasks/task-1/duplicate",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      "/api/tasks/task-1",
+      expect.objectContaining({ method: "PATCH" }),
+    );
   });
+
+  it.each(["done", "ready_to_check"] as const)(
+    "duplicates a %s task from the panel without leaving it",
+    async (status) => {
+      const fetchMock = mockFetch({ taskPayload: { ...task, status } });
+      renderWithRouter(<TasksPage />, "/tasks");
+      await userEvent.click(await screen.findByRole("link", { name: "Ship release" }));
+      const panel = await screen.findByRole("complementary", { name: "Task detail panel" });
+      expect(
+        within(panel).queryByRole("button", { name: "Back to Backlog" }),
+      ).not.toBeInTheDocument();
+      await userEvent.click(within(panel).getAllByRole("button", { name: "Duplicate" }).at(-1)!);
+      await screen.findByText("Added new task to backlog");
+      expect(panel).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/tasks/task-1/duplicate",
+        expect.objectContaining({ method: "POST" }),
+      );
+    },
+  );
 
   it("duplicates a task from the task list", async () => {
     const fetchMock = mockFetch();
@@ -2151,7 +2206,11 @@ describe("TasksPage", () => {
         expect.objectContaining({ method: "POST" }),
       );
     });
-    expect(await screen.findByText("edit:task-2")).toBeInTheDocument();
+    expect(await screen.findByText("Added new task to backlog")).toBeInTheDocument();
+    expect(screen.queryByText("edit:task-2")).not.toBeInTheDocument();
+    const copy = await screen.findByTestId("task-card-task-2");
+    expect(within(copy).getByText("Ship release Copy")).toBeInTheDocument();
+    expect(within(copy).getByText("Backlog")).toBeInTheDocument();
   });
 
   it("shows duplicate failures from the task list", async () => {
@@ -2845,7 +2904,8 @@ describe("TaskDetailPage", () => {
         expect.objectContaining({ method: "POST" }),
       );
     });
-    expect(await screen.findByText("edit:task-2")).toBeInTheDocument();
+    expect(await screen.findByText("Added new task to backlog")).toBeInTheDocument();
+    expect(screen.queryByText("edit:task-2")).not.toBeInTheDocument();
   });
 
   it("shows duplicate failures from the task detail page", async () => {
@@ -3254,6 +3314,7 @@ function EditRouteProbe() {
 }
 
 function mockFetch(options: MockFetchOptions = {}) {
+  const duplicatedTasks: Task[] = [];
   const sessionRun = options.sessionPayload?.run ?? run;
   const sessionConversation =
     options.sessionPayload && "conversation" in options.sessionPayload
@@ -3354,25 +3415,27 @@ function mockFetch(options: MockFetchOptions = {}) {
       return Promise.resolve(
         method === "POST"
           ? jsonResponse(201, { ...task, id: "task-2", title: "Nightly review" })
-          : jsonResponse(200, [taskPayload]),
+          : jsonResponse(200, [taskPayload, ...duplicatedTasks]),
       );
     }
-    if (url.startsWith("/api/tasks?")) return Promise.resolve(jsonResponse(200, [taskPayload]));
+    if (url.startsWith("/api/tasks?"))
+      return Promise.resolve(jsonResponse(200, [taskPayload, ...duplicatedTasks]));
     if (url === "/api/tasks/task-1/duplicate") {
       if (options.duplicateResponse) {
         return Promise.resolve(options.duplicateResponse);
       }
 
-      return Promise.resolve(
-        jsonResponse(201, {
-          ...taskPayload,
-          id: "task-2",
-          title: `${taskPayload.title} copy`,
-          enabled: false,
-          status: "disabled",
-          latestFinalMessage: undefined,
-        }),
-      );
+      const copy: Task = {
+        ...taskPayload,
+        id: "task-2",
+        title: `${taskPayload.title} Copy`,
+        enabled: false,
+        status: "backlog",
+        latestRunId: undefined,
+        latestFinalMessage: undefined,
+      };
+      duplicatedTasks.push(copy);
+      return Promise.resolve(jsonResponse(201, copy));
     }
     if (url === "/api/tasks/task-1/context") {
       const body =
@@ -3514,6 +3577,8 @@ function mockFetch(options: MockFetchOptions = {}) {
       );
     }
     if (url === "/api/tasks/task-1/accept") return Promise.resolve(jsonResponse(200, taskPayload));
+    if (url === "/api/tasks/task-1/runs/run-1/followups/followup-1")
+      return Promise.resolve(jsonResponse(200, { ...pendingFollowup, status: "cancelled" }));
     if (url === "/api/tasks/task-1/runs/run-1/cancel")
       return Promise.resolve(jsonResponse(200, { ...run, status: "cancelled" }));
     return Promise.reject(new Error(`Unexpected fetch URL: ${url}`));

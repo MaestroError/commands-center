@@ -96,6 +96,26 @@ describe("ActivityActions", () => {
     expect(onArchive).toHaveBeenCalledWith(`activity-${kind}`);
   });
 
+  it("opens the task from a waiting notification", () => {
+    renderActions(
+      activity({
+        id: "waiting",
+        kind: "task_waiting",
+        level: "info",
+        payload: { taskId: "task-1" },
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open task" }));
+    expect(screen.getByTestId("location").textContent).toContain("task-1");
+  });
+
+  it("marks a waiting notification read", () => {
+    const archive = vi.fn();
+    renderActions(activity({ id: "waiting", kind: "task_waiting", level: "info" }), archive);
+    fireEvent.click(screen.getByRole("button", { name: "Mark read" }));
+    expect(archive).toHaveBeenCalledWith("waiting");
+  });
+
   it("secret_request: fills the secret value through the form", async () => {
     vi.mocked(api.fillSecret).mockResolvedValue(
       activity({ id: "a1", kind: "secret_request", status: "archived" }),

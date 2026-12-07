@@ -193,7 +193,7 @@ describe("TaskDetailPage overview", () => {
     expect(screen.getByText("brief.pdf")).toBeInTheDocument();
   });
 
-  it("duplicates a task and navigates to the copy's editor", async () => {
+  it("duplicates a task without navigating away", async () => {
     mockUseTaskQuery.mockReturnValue({ data: buildTask(), isLoading: false, error: null });
     duplicateMutateAsync.mockResolvedValue({ id: "task-2" });
     const user = userEvent.setup();
@@ -202,8 +202,9 @@ describe("TaskDetailPage overview", () => {
     await user.click(screen.getByRole("button", { name: "Duplicate" }));
 
     await waitFor(() => {
-      expect(navigateMock).toHaveBeenCalledWith("/tasks/task-2/edit");
+      expect(duplicateMutateAsync).toHaveBeenCalledWith("task-1");
     });
+    expect(navigateMock).not.toHaveBeenCalled();
   });
 
   it("surfaces a duplicate failure as an action error", async () => {

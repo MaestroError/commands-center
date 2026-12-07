@@ -1,4 +1,5 @@
 import {
+  conversationSnapshotSchema,
   specialistSchema,
   taskRunListSchema,
   taskRunSchema,
@@ -610,4 +611,101 @@ test("continues a stopped task in its original session after explicit confirmati
     .toBe("answered");
   expect((await runState(page, root)).opencodeSessionId).toBe(root.opencodeSessionId);
   await expect(page.getByTestId("task-timeline")).toContainText("Execution resumed");
+});
+
+test("shows and cancels a wait scheduled by the embedded task tool", async ({ page }) => {
+  const args = Buffer.from(JSON.stringify({ minutes: 60, reason: "drive_access" })).toString(
+    "base64",
+  );
+  const task = await createTask(page, "Scheduled wait browser", {
+    description: `CALL:cc_default_wait ARGS:${args}`,
+  });
+  const run = await queue(page, task.id);
+  await expect
+    .poll(async () => (await runState(page, run)).status, { timeout: 40000 })
+    .toBe("waiting");
+  await page.goto(`/tasks/${task.id}`);
+  await expect(page.getByText("Scheduled wait", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Scheduled for /).first()).toBeVisible();
+  await page.getByRole("button", { name: "Cancel wait", exact: true }).click();
+  await expect.poll(async () => (await runState(page, run)).needsHumanReview).toBe(true);
+  await expect(page.getByRole("button", { name: "Cancel wait", exact: true })).toHaveCount(0);
+});
+
+test("denies the wait tool through task permissions", async ({ page }) => {
+  const args = Buffer.from(JSON.stringify({ minutes: 1, reason: "drive_access" })).toString(
+    "base64",
+  );
+  const task = await createTask(page, "Wait permission denied", {
+    description: `CALL:cc_default_wait ARGS:${args}`,
+    permissionProfile: { appToolPermissions: [{ pattern: "cc_default_wait", action: "deny" }] },
+  });
+  const run = await completed(page, await queue(page, task.id));
+  const replies = (await (await page.request.get(`/api/tasks/${task.id}/replies`)).json()) as {
+    kind: string;
+  }[];
+  expect(replies.filter((reply) => reply.kind === "scheduled_wait")).toEqual([]);
+  expect(run.finalMessage).toMatch(/No tool named/);
+});
+
+test("automatically continues a due wait after other work in the same embedded session", async ({
+  page,
+}) => {
+  test.setTimeout(130000);
+  const args = Buffer.from(JSON.stringify({ minutes: 1, reason: "support_reply" })).toString(
+    "base64",
+  );
+  const task = await createTask(page, "Wait automatic continuation", {
+    description: `CALL:cc_default_wait ARGS:${args}`,
+  });
+  const run = await queue(page, task.id);
+  await expect
+    .poll(async () => (await runState(page, run)).status, { timeout: 40000 })
+    .toBe("waiting");
+  const session = (await runState(page, run)).opencodeSessionId;
+  await page.goto(`/tasks/${task.id}`);
+  await expect(page.getByRole("button", { name: "Cancel wait", exact: true })).toBeVisible();
+  await post(page, "/api/e2e/provider/hold");
+  const otherTask = taskSchema.parse(
+    await post(page, "/api/tasks", {
+      agentId: task.agentId,
+      title: "Work while the external dependency is pending",
+      status: "backlog",
+    }),
+  );
+  const otherRun = await queue(page, otherTask.id);
+  await expect.poll(async () => (await runState(page, otherRun)).status).toBe("running");
+  const scheduled = (await (await page.request.get(`/api/tasks/${task.id}/replies`)).json()) as {
+    kind: string;
+    dueAt?: string;
+  }[];
+  const dueAt = scheduled.find((reply) => reply.kind === "scheduled_wait")!.dueAt!;
+  await expect
+    .poll(() => Date.now() >= Date.parse(dueAt), { timeout: 70000, intervals: [1000] })
+    .toBe(true);
+  expect((await runState(page, otherRun)).status).toBe("running");
+  expect((await runState(page, run)).status).toBe("waiting");
+  await post(page, "/api/e2e/provider/release");
+  await completed(page, otherRun);
+  await expect
+    .poll(async () => (await runState(page, run)).status, { timeout: 40000, intervals: [1000] })
+    .toBe("completed");
+  expect((await runState(page, run)).opencodeSessionId).toBe(session);
+  const opened = conversationSnapshotSchema.parse(
+    await post(page, `/api/tasks/${task.id}/runs/${run.id}/open-in-chat`),
+  );
+  const agent = specialistSchema.parse(
+    await (await page.request.get(`/api/specialists/${task.agentId}`)).json(),
+  );
+  await page.goto(`/chat/${agent.slug}/${opened.current.id}`);
+  await expect(page.getByTestId("scheduled-wait-origin")).toHaveText("CC scheduled wait");
+  const replies = (await (await page.request.get(`/api/tasks/${task.id}/replies`)).json()) as {
+    kind: string;
+    status: string;
+    body: string;
+  }[];
+  expect(replies.find((reply) => reply.kind === "scheduled_wait")).toMatchObject({
+    status: "answered",
+    body: "Your scheduled 1-minute wait is due. Waiting reason: support_reply. Attempt: 1 of 3.",
+  });
 });

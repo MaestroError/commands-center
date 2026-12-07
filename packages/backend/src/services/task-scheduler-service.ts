@@ -121,6 +121,7 @@ export function createTaskSchedulerService(options: {
       }
 
       try {
+        options.executionService.wakeDueReplies(at);
         await this.reconcile(at);
         await archiveDoneTasks(at);
         const dueRows = await options.db.query.task_scheduler_state.findMany({

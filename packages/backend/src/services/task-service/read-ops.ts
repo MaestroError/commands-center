@@ -182,7 +182,9 @@ export function createTaskReadOps(ctx: TaskServiceContext, service: TaskServiceR
           : "Waiting for specialist capacity or engine availability.";
       return rows.map((row) => ({
         ...mapTaskRunFollowup(row),
-        ...(row.status === "queued" ? { waitingReason } : {}),
+        ...(row.status === "queued" && (!row.due_at || row.due_at <= new Date())
+          ? { waitingReason }
+          : {}),
       }));
     },
 

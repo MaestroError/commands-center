@@ -1,10 +1,13 @@
+import { createActivityService } from "../../src/services/activity-service.js";
+import { eq } from "drizzle-orm";
+import { createTaskWaitService } from "../../src/services/task-wait-service.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Logger } from "pino";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AppDb } from "../../src/db/client";
-import { agents } from "../../src/db/schema/index";
+import { agents, task_run_followups } from "../../src/db/schema/index";
 import type {
   EngineStatus,
   OpenCodeOrchestrator,
@@ -47,6 +50,167 @@ function createTaskExecutionService(
 }
 
 describe("createTaskExecutionService", () => {
+  it("notifies when the running task finishes its turn with a scheduled wait", async () => {
+    const testDb = await createTestDatabase();
+    const gate = Promise.withResolvers<void>();
+    const taskService = createTaskService({ db: testDb.client.db, config: testDb.config });
+    const activityService = createActivityService({ db: testDb.client.db });
+    const conversationService = createConversationService({
+      db: testDb.client.db,
+      config: testDb.config,
+      opencodeService: createMockOpenCodeService({
+        promptGates: [gate.promise],
+        completeAsyncPrompt: true,
+        statusSequence: [{ type: "idle" }],
+      }),
+    });
+    const execution = createTaskExecutionService({
+      db: testDb.client.db,
+      config: testDb.config,
+      taskService,
+      conversationService,
+      activityService,
+      monitor: { initialPollMs: 1, maxPollMs: 1, idlePolls: 1 },
+    });
+    try {
+      const agent = await insertAgent(testDb.client.db);
+      const task = await taskService.create({ agentId: agent.id, title: "Wait notification" });
+      const run = await execution.queue(task.id);
+      await expectRunStatus(taskService, run.id, "running");
+      createTaskWaitService(testDb.client.db).schedule(
+        run.id,
+        { minutes: 60, reason: "drive_access" },
+        "notification-wait",
+      );
+      gate.resolve();
+      await expect
+        .poll(async () =>
+          (await activityService.list()).map((item) => ({
+            kind: item.kind,
+            level: item.level,
+            taskId: item.payload["taskId"],
+          })),
+        )
+        .toEqual([{ kind: "task_waiting", level: "info", taskId: task.id }]);
+    } finally {
+      gate.resolve();
+      execution.dispose();
+      await testDb.cleanup();
+    }
+  });
+  it("does not notify an owner while its worker has a scheduled wait", async () => {
+    const fixture = await createTeamFixture();
+    try {
+      const assignment = await fixture.execution.teams!.delegate(
+        fixture.root.id,
+        { specialistSlug: fixture.worker.slug, brief: "Check access", expectedOutput: "Report" },
+        "wait-worker",
+      );
+      const child = (await fixture.taskService.listRuns(fixture.task.id)).find(
+        (run) => run.subtaskId === assignment.assignmentId,
+      )!;
+      await expectRunStatus(fixture.taskService, child.id, "running");
+      createTaskWaitService(fixture.testDb.client.db).schedule(
+        child.id,
+        { minutes: 60, reason: "drive_access" },
+        "one",
+      );
+      const waiting = await fixture.taskService.setRunStatus(child.id, "completed");
+      await fixture.execution.teams!.notify(waiting!);
+      expect(
+        (await fixture.taskService.listFollowups(fixture.root.id)).filter(
+          (reply) => reply.kind === "team_result",
+        ),
+      ).toEqual([]);
+    } finally {
+      fixture.execution.dispose();
+      await fixture.testDb.cleanup();
+    }
+  });
+
+  it.each(["scheduler", "startup"])(
+    "resumes a due wait after other work through %s",
+    async (wake) => {
+      const testDb = await createTestDatabase();
+      const taskService = createTaskService({ db: testDb.client.db, config: testDb.config });
+      const otherGate = Promise.withResolvers<void>();
+      const prompts: string[] = [];
+      const conversationService = createConversationService({
+        db: testDb.client.db,
+        config: testDb.config,
+        opencodeService: createMockOpenCodeService({
+          promptGates: [otherGate.promise],
+          completeAsyncPrompt: true,
+          statusSequence: [{ type: "idle" }],
+          onPrompt: ({ text }) => prompts.push(text),
+        }),
+      });
+      const execution = createTaskExecutionService({
+        db: testDb.client.db,
+        config: testDb.config,
+        taskService,
+        conversationService,
+        monitor: { initialPollMs: 1, maxPollMs: 1, idlePolls: 1 },
+      });
+      try {
+        const owner = await insertAgent(testDb.client.db);
+        const task = await taskService.create({ agentId: owner.id, title: "External dependency" });
+        const root = await taskService.createRun({
+          taskId: task.id,
+          agentId: owner.id,
+          status: "running",
+          triggerSource: "manual",
+          renderedPrompt: "Wait for access",
+        });
+        const session = await conversationService.createTaskRunConversation({
+          agentId: owner.id,
+          taskId: task.id,
+          taskRunId: root.id,
+          title: task.title,
+        });
+        await taskService.updateRun(root.id, { opencodeSessionId: session.opencodeSessionId });
+        const timer = createTaskWaitService(testDb.client.db).schedule(
+          root.id,
+          { minutes: 60, reason: "drive_access" },
+          "one",
+        );
+        await taskService.setRunStatus(root.id, "completed");
+        const other = await taskService.create({ agentId: owner.id, title: "Other work" });
+        const otherRun = await execution.queue(other.id);
+        await expect.poll(() => prompts.length).toBe(1);
+        testDb.client.db
+          .update(task_run_followups)
+          .set({ due_at: new Date(0) })
+          .where(eq(task_run_followups.id, timer.id))
+          .run();
+        if (wake === "scheduler") execution.wakeDueReplies();
+        else await execution.resumeRunningTaskRuns();
+        await expectRunStatus(taskService, otherRun.id, "running");
+        expect((await taskService.listFollowups(root.id))[0]?.status).toBe("queued");
+        otherGate.resolve();
+        await expect
+          .poll(async () => (await taskService.listFollowups(root.id))[0]?.status)
+          .toBe("answered");
+        const resumed = await conversationService.syncTaskRunConversation(task.id, root.id);
+        expect(
+          resumed.messages.find((message) => message.content === timer.body)?.automaticOrigin,
+        ).toBe("scheduled_wait");
+        expect(
+          resumed.messages
+            .filter((message) => message.role === "user")
+            .map((message) => message.content),
+        ).toEqual([timer.body]);
+        expect((await taskService.getRunById(root.id))?.opencodeSessionId).toBe(
+          session.opencodeSessionId,
+        );
+      } finally {
+        otherGate.resolve();
+        execution.dispose();
+        await testDb.cleanup();
+      }
+    },
+  );
+
   it("preserves the completed parent board status when an accepted worker receives a reply", async () => {
     const fixture = await createTeamFixture();
     try {

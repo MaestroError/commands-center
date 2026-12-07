@@ -51,9 +51,8 @@ export function buildTaskTimeline(
       entries.push({
         id: `execution:${run.id}`,
         at: run.createdAt,
-        title: "Owner execution created",
+        title: "CC · Task execution created",
         body: "All replies continue this execution. Duplicate the task for a fresh attempt.",
-        agentId: run.agentId,
         run,
       });
     const body = run.initialOutcomeText ?? run.resultText ?? run.finalMessage;
@@ -82,15 +81,17 @@ export function buildTaskTimeline(
   for (const reply of replies) {
     const run = runs.find((run) => run.id === reply.runId);
     const title =
-      reply.kind === "team_result"
-        ? "Assignment result notification"
-        : reply.kind === "team_revision"
-          ? "Owner requested a revision"
-          : reply.kind === "recovery"
-            ? "Continuing with fallback model"
-            : reply.kind === "lifecycle"
-              ? "Execution event"
-              : "You replied";
+      reply.kind === "scheduled_wait"
+        ? "Scheduled wait"
+        : reply.kind === "team_result"
+          ? "Assignment result notification"
+          : reply.kind === "team_revision"
+            ? "Owner requested a revision"
+            : reply.kind === "recovery"
+              ? "Continuing with fallback model"
+              : reply.kind === "lifecycle"
+                ? "Execution event"
+                : "You replied";
     entries.push({
       id: `reply:${reply.id}`,
       at: reply.createdAt,

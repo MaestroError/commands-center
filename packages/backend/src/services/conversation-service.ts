@@ -1782,10 +1782,25 @@ export function createConversationService(options: {
       orderBy: (table, operators) => [operators.asc(table.created_at), operators.asc(table.id)],
     });
 
-    return conversationDetailSchema.parse({
-      ...summary,
-      messages: rows.map(mapConversationMessage),
-    });
+    const messages = rows.map(mapConversationMessage);
+    if (conversation.task_run_id) {
+      const waits = await options.db.query.task_run_followups.findMany({
+        where: (table, { and, eq, isNotNull }) =>
+          and(
+            eq(table.run_id, conversation.task_run_id!),
+            eq(table.kind, "scheduled_wait"),
+            isNotNull(table.delivery_started_at),
+            isNotNull(table.baseline_message_count),
+          ),
+      });
+      for (const wait of waits) {
+        const message = messages
+          .slice(wait.baseline_message_count!)
+          .find((entry) => entry.role === "user");
+        if (message?.content === wait.body) message.automaticOrigin = "scheduled_wait";
+      }
+    }
+    return conversationDetailSchema.parse({ ...summary, messages });
   }
 
   async function listConversationSummaries(agentId: string): Promise<ConversationSummary[]> {

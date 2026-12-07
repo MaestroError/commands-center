@@ -302,11 +302,11 @@ describe("createTaskService", () => {
       const duplicated = await service.duplicate(created.id);
 
       expect(duplicated?.id).not.toBe(created.id);
-      expect(duplicated?.title).toBe("Weekly status copy");
+      expect(duplicated?.title).toBe("Weekly status Copy");
       expect(duplicated?.description).toBe("Summarize #status.md.");
       expect(duplicated?.permissionProfile?.approvalPolicy).toBe("auto_approve");
       expect(duplicated?.enabled).toBe(false);
-      expect(duplicated?.status).toBe("disabled");
+      expect(duplicated?.status).toBe("backlog");
       expect(duplicated?.todos[0]?.id).not.toBe(created.todos[0]?.id);
       expect(duplicated?.todos[0]?.content).toBe("Read updates");
       expect(duplicated?.latestFinalMessage).toBeUndefined();

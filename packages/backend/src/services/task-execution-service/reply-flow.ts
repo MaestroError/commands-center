@@ -1,3 +1,5 @@
+import { and, eq, lte } from "drizzle-orm";
+import { task_run_followups, task_runs } from "../../db/schema/index.js";
 import type { ConversationDetail, TaskRun, TaskRunFollowup } from "@cc/shared/schemas";
 import { BadRequestError, NotFoundError } from "../../lib/api-error.js";
 import { createTaskReplyQueueService } from "../task-reply-queue-service.js";
@@ -73,6 +75,7 @@ export function createTaskReplyFlow(ctx: {
     if (!candidate) return false;
     const eligibleAt = Math.max(
       candidate.reply.created_at.getTime(),
+      candidate.reply.due_at?.getTime() ?? 0,
       candidate.run.completed_at?.getTime() ?? 0,
     );
     if (before && eligibleAt > Date.parse(before)) return false;
@@ -244,6 +247,22 @@ export function createTaskReplyFlow(ctx: {
   }
 
   return {
+    wakeDueReplies(this: void, at = new Date()) {
+      if (!options.db) return;
+      const due = options.db
+        .selectDistinct({ agentId: task_runs.agent_id })
+        .from(task_run_followups)
+        .innerJoin(task_runs, eq(task_runs.id, task_run_followups.run_id))
+        .where(
+          and(
+            eq(task_run_followups.kind, "scheduled_wait"),
+            eq(task_run_followups.status, "queued"),
+            lte(task_run_followups.due_at, at),
+          ),
+        )
+        .all();
+      for (const { agentId } of due) scheduleAgentDrain(agentId);
+    },
     sendRunReply,
     sendTaskReply,
     continueRun,

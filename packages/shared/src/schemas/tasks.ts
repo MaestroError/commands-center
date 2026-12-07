@@ -101,6 +101,7 @@ export const taskRunFollowupKindSchema = z.enum([
   "review_answer",
   "team_result",
   "team_revision",
+  "scheduled_wait",
   "recovery",
   "lifecycle",
 ]);
@@ -260,6 +261,9 @@ export const taskRunFollowupSchema = z.object({
   createdAt: z.string().datetime(),
   requestId: z.string().optional(),
   waitingReason: z.string().optional(),
+  dueAt: z.string().datetime().optional(),
+  waitReason: z.string().optional(),
+  waitAttempt: z.number().int().min(1).max(3).optional(),
   deliveredAt: z.string().datetime().optional(),
   deliveryStartedAt: z.string().datetime().optional(),
   answerBody: z.string().optional(),
