@@ -388,7 +388,11 @@ export function createTaskRunOps(ctx: TaskServiceContext, service: TaskServiceRe
       status: TaskRunStatus,
       input: Omit<UpdateTaskRunInput, "status"> = {},
     ): Promise<TaskRun | undefined> {
-      if (status === "completed") {
+      const current = status === "completed" ? await service.getRunById(id) : undefined;
+      const needsReview =
+        (input.needsHumanReview ?? current?.needsHumanReview) === true ||
+        (input.outcome ?? current?.outcome) === "needs_human_review";
+      if (status === "completed" && !needsReview) {
         const outstanding = await options.db.query.task_subtasks.findFirst({
           where: (table, { and, eq, isNull }) =>
             and(eq(table.owner_run_id, id), isNull(table.accepted_at), isNull(table.deleted_at)),

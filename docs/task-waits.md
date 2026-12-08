@@ -53,3 +53,7 @@ do not report a final result to their owner until their work finishes.
 The shipped global task prompt includes wait guidance. Customized
 `configuration/system-prompts/global-task.md` overrides are preserved; update
 older custom instructions that recommend creating another task merely to wait.
+
+Scheduled waits remain queued while a run needs human review. They cannot clear
+the review request automatically; an explicit operator reply or review answer
+can resume the run. The review notification takes priority over Waiting.

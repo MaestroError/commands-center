@@ -17,6 +17,15 @@ function run(overrides: Partial<TaskRun>): TaskRun {
 }
 
 describe("buildTerminalActivity", () => {
+  it("keeps human review ahead of a waiting notification", () => {
+    expect(
+      buildTerminalActivity({
+        run: run({ status: "waiting", needsHumanReview: true }),
+        taskTitle: "Access",
+        isFeedbackSubtask: false,
+      })?.kind,
+    ).toBe("task_needs_review");
+  });
   it("maps a waiting owner turn to an info notification", () => {
     expect(
       buildTerminalActivity({

@@ -50,7 +50,7 @@ function createTaskExecutionService(
 }
 
 describe("createTaskExecutionService", () => {
-  it("notifies when the running task finishes its turn with a scheduled wait", async () => {
+  it.each([false, true])("notifies after a wait turn with human review %s", async (needsReview) => {
     const testDb = await createTestDatabase();
     const gate = Promise.withResolvers<void>();
     const taskService = createTaskService({ db: testDb.client.db, config: testDb.config });
@@ -82,6 +82,7 @@ describe("createTaskExecutionService", () => {
         { minutes: 60, reason: "drive_access" },
         "notification-wait",
       );
+      if (needsReview) await taskService.updateRun(run.id, { needsHumanReview: true });
       gate.resolve();
       await expect
         .poll(async () =>
@@ -91,7 +92,13 @@ describe("createTaskExecutionService", () => {
             taskId: item.payload["taskId"],
           })),
         )
-        .toEqual([{ kind: "task_waiting", level: "info", taskId: task.id }]);
+        .toEqual([
+          {
+            kind: needsReview ? "task_needs_review" : "task_waiting",
+            level: needsReview ? "action_required" : "info",
+            taskId: task.id,
+          },
+        ]);
     } finally {
       gate.resolve();
       execution.dispose();

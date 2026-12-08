@@ -17,6 +17,7 @@ export function createTaskReplyQueueService(db: AppDb) {
           and(
             eq(task_runs.agent_id, agentId),
             eq(task_run_followups.status, "queued"),
+            sql`(${task_run_followups.kind} != 'scheduled_wait' or (${task_runs.needs_human_review} = 0 and coalesce(${task_runs.outcome}, '') != 'needs_human_review'))`,
             sql`(${task_run_followups.due_at} is null or ${task_run_followups.due_at} <= ${at.getTime()})`,
             inArray(task_runs.status, ["completed", "failed", "error", "waiting"]),
             sql`not exists (select 1 from task_run_followups active_reply where active_reply.run_id = ${task_runs.id} and active_reply.status in ('delivering', 'sending', 'blocked'))`,
@@ -61,6 +62,8 @@ export function createTaskReplyQueueService(db: AppDb) {
           !reply ||
           reply.status !== "queued" ||
           reply.run_id !== run.id ||
+          (reply.kind === "scheduled_wait" &&
+            (current.needs_human_review || current.outcome === "needs_human_review")) ||
           (reply.due_at !== null && reply.due_at > at) ||
           !["completed", "failed", "error", "waiting"].includes(current.status)
         )

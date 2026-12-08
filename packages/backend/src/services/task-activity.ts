@@ -51,7 +51,7 @@ export function buildTerminalActivity(args: {
 }): TerminalActivityInput | null {
   const { run, taskTitle, isFeedbackSubtask } = args;
 
-  if (run.status === "waiting") {
+  if (run.status === "waiting" && !run.needsHumanReview && run.outcome !== "needs_human_review") {
     if (run.subtaskId) return null;
     return {
       kind: "task_waiting",

@@ -1,7 +1,7 @@
 import { createWaitToolDefinitions } from "../../src/mcp/cc-managed/groups/cc-default/tools/wait-tools.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { agents, task_run_followups } from "../../src/db/schema/index.js";
+import { agents, task_runs, task_run_followups } from "../../src/db/schema/index.js";
 import { createTaskService } from "../../src/services/task-service.js";
 import { createTaskWaitService } from "../../src/services/task-wait-service.js";
 import { createTaskReplyQueueService } from "../../src/services/task-reply-queue-service.js";
@@ -112,6 +112,48 @@ describe("scheduled task waits", () => {
     const reply = await tasks.insertFollowup(run!, { body: "Access granted" });
     expect(queue.next("owner", at)?.reply.id).toBe(reply.id);
   });
+  it.each([{ needsHumanReview: true }, { outcome: "needs_human_review" as const }])(
+    "holds due waits during human review: %j",
+    async (review) => {
+      const timer = schedule();
+      await tasks.setRunStatus(runId, "completed", review);
+      expect(queue.next("owner", new Date(timer.dueAt!))).toBeUndefined();
+    },
+  );
+  it("rejects a stale timer claim after review is requested", async () => {
+    const timer = schedule();
+    const stale = await tasks.setRunStatus(runId, "completed");
+    database.client.db
+      .update(task_runs)
+      .set({
+        needs_human_review: true,
+        review_question_json: JSON.stringify({ question: "Grant access?", suggestedReplies: [] }),
+      })
+      .where(eq(task_runs.id, runId))
+      .run();
+    expect(queue.claim(timer.id, stale!, 0, new Date(timer.dueAt!))).toBe(false);
+    expect((await tasks.getRunById(runId))?.reviewQuestion?.question).toBe("Grant access?");
+  });
+  it("keeps review status instead of converting it to waiting", async () => {
+    schedule();
+    await tasks.updateRun(runId, { needsHumanReview: true });
+    expect((await tasks.setRunStatus(runId, "completed"))?.status).toBe("completed");
+  });
+  it.each(["operator_reply", "review_answer"] as const)(
+    "allows %s past a held timer",
+    async (kind) => {
+      const timer = schedule();
+      const run = await tasks.setRunStatus(runId, "completed", { needsHumanReview: true });
+      const reply = await tasks.insertFollowup(run!, { body: "Granted" });
+      database.client.db
+        .update(task_run_followups)
+        .set({ kind })
+        .where(eq(task_run_followups.id, reply.id))
+        .run();
+      expect(queue.next("owner", new Date(timer.dueAt!))?.reply.id).toBe(reply.id);
+      expect(queue.claim(reply.id, run!, 0, new Date(timer.dueAt!))).toBe(true);
+    },
+  );
   it("keeps counts when the service is recreated", () => {
     for (let i = 0; i < 3; i++) queue.cancel(schedule("drive_access", `${i}`).id, runId);
     waits = createTaskWaitService(database.client.db);

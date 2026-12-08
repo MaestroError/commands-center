@@ -1068,7 +1068,10 @@ export function createTaskExecutionService(options: TaskExecutionServiceOptions)
         if (
           current.startedAt === run.startedAt &&
           current.status === run.status &&
-          (current.status === "waiting" || !current.hasActiveReply)
+          (current.status === "waiting" ||
+            current.needsHumanReview ||
+            current.outcome === "needs_human_review" ||
+            !current.hasActiveReply)
         ) {
           void emitTerminalActivity(current);
           if (current.status !== "waiting") {
