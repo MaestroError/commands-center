@@ -278,3 +278,16 @@ verified by component tests, not a fresh authenticated manual browser pass.
 Verification: 117 backend and 37 frontend tests passed, including actual waiting
 transition emission and both notification actions. ESLint --fix, workspace
 typecheck, design-system audit, and frontend build passed. No commits made.
+
+## PR #219 review fixes
+
+- [x] Hold scheduled waits during human review in queue selection and atomic
+      claim; keep explicit operator answers deliverable and preserve review
+      status/notifications over Waiting.
+- [x] Create enabled Backlog duplicates in both task/template branches and
+      verify they can queue without an editor save.
+- [x] Run regression suites, lint and typecheck; push fixes and request review.
+
+Review validation: 226 targeted backend tests passed, including review/timer
+races, explicit operator answers, notification precedence, and queueing copies
+of tasks and templates. Workspace typecheck and targeted ESLint --fix passed.

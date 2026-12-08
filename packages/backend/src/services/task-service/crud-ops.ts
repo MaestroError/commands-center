@@ -131,7 +131,7 @@ export function createTaskCrudOps(ctx: TaskServiceContext, service: TaskServiceR
             status: todo.status,
           })),
           permissionProfile: normalizeCopiedPermissions(task.permissionProfile),
-          enabled: false,
+          enabled: true,
           status: "backlog",
         });
       }
@@ -155,7 +155,7 @@ export function createTaskCrudOps(ctx: TaskServiceContext, service: TaskServiceR
           status: todo.status,
         })),
         permissionProfile: normalizeCopiedPermissions(task.permissionProfile),
-        enabled: false,
+        enabled: true,
         status: "backlog",
       });
     },

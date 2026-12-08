@@ -119,6 +119,22 @@ describe("task-service branch coverage", () => {
     expect((await taskService.enable(draft.id))?.enabled).toBe(true);
   });
 
+  it.each(["task", "template"])("queues a duplicated %s without an editor save", async (source) => {
+    const { taskService, agentId } = await setup();
+    const original =
+      source === "task"
+        ? await taskService.create({ agentId, title: "Source", enabled: false })
+        : await taskService.createTemplate({
+            defaultAgentId: agentId,
+            title: "Source",
+            description: "Work",
+          });
+    const copy = await taskService.duplicate(original.id);
+    await expect(
+      taskService.queueTask({ taskId: copy!.id, triggerSource: "manual" }),
+    ).resolves.toMatchObject({ taskId: copy!.id, status: "queued" });
+  });
+
   it("duplicates a task and instantiates a task from a template", async () => {
     const { taskService, agentId } = await setup();
 

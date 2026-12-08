@@ -278,7 +278,7 @@ describe("createTaskService", () => {
     }
   });
 
-  it("duplicates a task without copying runs or enabled state", async () => {
+  it("duplicates a task without copying runs", async () => {
     const testDb = await createTestDatabase();
     const service = createTaskService({ db: testDb.client.db, config: testDb.config });
 
@@ -305,7 +305,7 @@ describe("createTaskService", () => {
       expect(duplicated?.title).toBe("Weekly status Copy");
       expect(duplicated?.description).toBe("Summarize #status.md.");
       expect(duplicated?.permissionProfile?.approvalPolicy).toBe("auto_approve");
-      expect(duplicated?.enabled).toBe(false);
+      expect(duplicated?.enabled).toBe(true);
       expect(duplicated?.status).toBe("backlog");
       expect(duplicated?.todos[0]?.id).not.toBe(created.todos[0]?.id);
       expect(duplicated?.todos[0]?.content).toBe("Read updates");
