@@ -1,3 +1,4 @@
+import { createTaskReplyQueueService } from "../../src/services/task-reply-queue-service.js";
 import { createActivityService } from "../../src/services/activity-service.js";
 import { eq } from "drizzle-orm";
 import { createTaskWaitService } from "../../src/services/task-wait-service.js";
@@ -99,6 +100,68 @@ describe("createTaskExecutionService", () => {
             taskId: task.id,
           },
         ]);
+    } finally {
+      gate.resolve();
+      execution.dispose();
+      await testDb.cleanup();
+    }
+  });
+  it("notifies review when cancellation is reconciled during reply finalization", async () => {
+    const testDb = await createTestDatabase();
+    const gate = Promise.withResolvers<void>();
+    const taskService = createTaskService({ db: testDb.client.db, config: testDb.config });
+    const activityService = createActivityService({ db: testDb.client.db });
+    const onRunTerminal = vi.fn();
+    const conversationService = createConversationService({
+      db: testDb.client.db,
+      config: testDb.config,
+      opencodeService: createMockOpenCodeService({
+        promptGates: [Promise.resolve(), gate.promise],
+        completeAsyncPrompt: true,
+        statusSequence: [{ type: "idle" }],
+      }),
+    });
+    const execution = createTaskExecutionService({
+      db: testDb.client.db,
+      config: testDb.config,
+      taskService,
+      conversationService,
+      activityService,
+      onRunTerminal,
+      monitor: { initialPollMs: 1, maxPollMs: 1, idlePolls: 1 },
+    });
+    try {
+      const agent = await insertAgent(testDb.client.db);
+      const task = await taskService.create({ agentId: agent.id, title: "Cancelled wait review" });
+      const run = await execution.queue(task.id);
+      await expectRunStatus(taskService, run.id, "completed");
+      await execution.sendRunReply(run.id, { body: "Check access" });
+      await expectRunStatus(taskService, run.id, "running");
+      const timer = createTaskWaitService(testDb.client.db).schedule(
+        run.id,
+        { minutes: 60, reason: "drive_access" },
+        "cancel-finalizing",
+      );
+      const markAnswered = taskService.markFollowupAnswered.bind(taskService);
+      vi.spyOn(taskService, "markFollowupAnswered").mockImplementationOnce(async (id, input) => {
+        createTaskReplyQueueService(testDb.client.db).cancel(timer.id, run.id);
+        return markAnswered(id, input);
+      });
+      gate.resolve();
+      await expect
+        .poll(async () =>
+          (await activityService.list()).some(
+            (item) => item.kind === "task_run_failed" && item.level === "action_required",
+          ),
+        )
+        .toBe(true);
+      expect(onRunTerminal).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: run.id,
+          status: "error",
+          needsHumanReview: true,
+        }),
+      );
     } finally {
       gate.resolve();
       execution.dispose();

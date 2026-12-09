@@ -333,7 +333,10 @@ Targeted ESLint --fix and workspace typecheck passed.
 
 - [x] Reproduce cancellation between the run write and task-status propagation;
       use fresh state in an atomic propagation transaction.
-- [ ] Reproduce suppressed review notification after reply reconciliation;
+- [x] Reproduce suppressed review notification after reply reconciliation;
       permit that transition while preserving the turn identity guard.
-- [ ] Run focused tests, ESLint and typecheck; commit fixes separately, resolve
-      threads and request Copilot review.
+- [x] Run focused tests, ESLint and typecheck.
+
+Validation: both regressions fail before their fixes. All 218 focused backend
+tests pass, including the action-required activity and terminal callback after
+reconciliation. ESLint --fix and workspace typecheck passed.

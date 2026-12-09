@@ -1067,7 +1067,8 @@ export function createTaskExecutionService(options: TaskExecutionServiceOptions)
         const current = await findRun(run.id);
         if (
           current.startedAt === run.startedAt &&
-          current.status === run.status &&
+          (current.status === run.status ||
+            (run.status === "waiting" && current.status === "error" && current.needsHumanReview)) &&
           (current.status === "waiting" ||
             current.needsHumanReview ||
             current.outcome === "needs_human_review" ||
