@@ -97,6 +97,17 @@ describe("scheduled task waits", () => {
     await tasks.setRunStatus(runId, "completed");
     expect((await tasks.getRunById(runId))?.status).toBe("completed");
   });
+  it("preserves review when cancellation happens before task status propagation", async () => {
+    const timer = schedule();
+    const updateRun = tasks.updateRun.bind(tasks);
+    vi.spyOn(tasks, "updateRun").mockImplementationOnce(async (id, input) => {
+      const result = await updateRun(id, input);
+      queue.cancel(timer.id, runId);
+      return result;
+    });
+    const run = await tasks.setRunStatus(runId, "completed");
+    expect((await tasks.get(run!.taskId))?.status).toBe("review");
+  });
   it("keeps a completed turn waiting", async () => {
     schedule();
     expect((await tasks.setRunStatus(runId, "completed"))?.status).toBe("waiting");

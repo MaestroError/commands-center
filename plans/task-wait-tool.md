@@ -328,3 +328,12 @@ ESLint --fix, workspace typecheck and design-system audit also passed.
 Validation: the interleaving regression failed before the fix. All 216 focused
 backend tests pass, including preservation of pending timers, replies and assignments.
 Targeted ESLint --fix and workspace typecheck passed.
+
+## PR #219 task propagation and finalization notifications
+
+- [x] Reproduce cancellation between the run write and task-status propagation;
+      use fresh state in an atomic propagation transaction.
+- [ ] Reproduce suppressed review notification after reply reconciliation;
+      permit that transition while preserving the turn identity guard.
+- [ ] Run focused tests, ESLint and typecheck; commit fixes separately, resolve
+      threads and request Copilot review.
