@@ -1,5 +1,5 @@
 import { createWaitToolDefinitions } from "../../src/mcp/cc-managed/groups/cc-default/tools/wait-tools.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { agents, task_runs, task_run_followups } from "../../src/db/schema/index.js";
 import { createTaskService } from "../../src/services/task-service.js";
@@ -86,6 +86,16 @@ describe("scheduled task waits", () => {
       queue.cancel(id, runId);
     }
     expect(schedule("drive_access", "drive-2").id).toBe(id);
+  });
+  it("does not strand completion when its timer is cancelled before the write", async () => {
+    const timer = schedule();
+    const updateRun = tasks.updateRun.bind(tasks);
+    vi.spyOn(tasks, "updateRun").mockImplementationOnce(async (id, input) => {
+      queue.cancel(timer.id, runId);
+      return updateRun(id, input);
+    });
+    await tasks.setRunStatus(runId, "completed");
+    expect((await tasks.getRunById(runId))?.status).toBe("completed");
   });
   it("keeps a completed turn waiting", async () => {
     schedule();

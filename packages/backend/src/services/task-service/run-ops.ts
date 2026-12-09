@@ -243,42 +243,68 @@ export function createTaskRunOps(ctx: TaskServiceContext, service: TaskServiceRe
 
     async updateRun(id: string, input: UpdateTaskRunInput): Promise<TaskRun | undefined> {
       const parsed = updateTaskRunInputSchema.parse(input);
-      const existing = await options.db.query.task_runs.findFirst({
-        where: (table, operators) => operators.eq(table.id, id),
-      });
-
-      if (!existing) {
-        return undefined;
-      }
-
-      if (parsed.subtaskId && parsed.subtaskId !== existing.subtask_id)
-        throw new ConflictError("An execution cannot be moved to another assignment.");
-      if (
-        parsed.opencodeSessionId &&
-        existing.opencode_session_id &&
-        parsed.opencodeSessionId !== existing.opencode_session_id
-      )
-        throw new ConflictError(
-          "An execution cannot switch sessions. Duplicate the task for a fresh attempt.",
-        );
-
-      // Freeze the run's outcome comment the first time it goes terminal with
-      // content, so later reactivation (e.g. answering a reply) can keep
-      // rewriting final_message/result_text without retroactively changing
-      // what the Feedback timeline already showed as this run's comment.
-      const mergedStatus = parsed.status ?? existing.status;
-      const isTerminalStatus = !["queued", "running"].includes(mergedStatus);
-      const mergedOutcomeText =
-        parsed.resultText ??
-        existing.result_text ??
-        parsed.finalMessage ??
-        existing.final_message ??
-        parsed.errorMessage ??
-        existing.error_message;
-      const shouldFreezeOutcome =
-        isTerminalStatus && Boolean(mergedOutcomeText) && !existing.initial_outcome_text;
-
       const row = options.db.transaction((tx) => {
+        const existing = tx.select().from(task_runs).where(eq(task_runs.id, id)).get();
+
+        if (!existing) {
+          return undefined;
+        }
+
+        if (parsed.subtaskId && parsed.subtaskId !== existing.subtask_id)
+          throw new ConflictError("An execution cannot be moved to another assignment.");
+        if (
+          parsed.opencodeSessionId &&
+          existing.opencode_session_id &&
+          parsed.opencodeSessionId !== existing.opencode_session_id
+        )
+          throw new ConflictError(
+            "An execution cannot switch sessions. Duplicate the task for a fresh attempt.",
+          );
+
+        let mergedStatus = parsed.status ?? existing.status;
+        const needsReview =
+          (parsed.needsHumanReview ?? existing.needs_human_review) ||
+          (parsed.outcome ?? existing.outcome) === "needs_human_review";
+        if (parsed.status === "completed" && !needsReview) {
+          const outstanding = tx
+            .select()
+            .from(task_subtasks)
+            .where(
+              and(
+                eq(task_subtasks.owner_run_id, id),
+                isNull(task_subtasks.accepted_at),
+                isNull(task_subtasks.deleted_at),
+              ),
+            )
+            .get();
+          const pendingWait = tx
+            .select()
+            .from(task_run_followups)
+            .where(
+              and(
+                eq(task_run_followups.run_id, id),
+                eq(task_run_followups.kind, "scheduled_wait"),
+                inArray(task_run_followups.status, ["queued", "blocked"]),
+              ),
+            )
+            .get();
+          if (outstanding || pendingWait) mergedStatus = "waiting";
+        }
+        // Freeze the run's outcome comment the first time it goes terminal with
+        // content, so later reactivation (e.g. answering a reply) can keep
+        // rewriting final_message/result_text without retroactively changing
+        // what the Feedback timeline already showed as this run's comment.
+        const isTerminalStatus = !["queued", "running"].includes(mergedStatus);
+        const mergedOutcomeText =
+          parsed.resultText ??
+          existing.result_text ??
+          parsed.finalMessage ??
+          existing.final_message ??
+          parsed.errorMessage ??
+          existing.error_message;
+        const shouldFreezeOutcome =
+          isTerminalStatus && Boolean(mergedOutcomeText) && !existing.initial_outcome_text;
+
         const updated = tx
           .update(task_runs)
           .set({
@@ -289,7 +315,7 @@ export function createTaskRunOps(ctx: TaskServiceContext, service: TaskServiceRe
                 ? existing.fallback_models
                 : JSON.stringify(normalizeFallbackModels(parsed.fallbackModels)),
             retry_of_run_id: parsed.retryOfRunId ?? existing.retry_of_run_id,
-            status: parsed.status ?? existing.status,
+            status: mergedStatus,
             outcome: parsed.outcome ?? existing.outcome,
             context_json:
               parsed.context === undefined
@@ -376,9 +402,7 @@ export function createTaskRunOps(ctx: TaskServiceContext, service: TaskServiceRe
         return updated;
       });
 
-      if (!row) {
-        throw new Error("Failed to update task run record.");
-      }
+      if (!row) return undefined;
 
       return mapTaskRunWithReplyState(options.db, options.config, row);
     },
@@ -388,25 +412,6 @@ export function createTaskRunOps(ctx: TaskServiceContext, service: TaskServiceRe
       status: TaskRunStatus,
       input: Omit<UpdateTaskRunInput, "status"> = {},
     ): Promise<TaskRun | undefined> {
-      const current = status === "completed" ? await service.getRunById(id) : undefined;
-      const needsReview =
-        (input.needsHumanReview ?? current?.needsHumanReview) === true ||
-        (input.outcome ?? current?.outcome) === "needs_human_review";
-      if (status === "completed" && !needsReview) {
-        const outstanding = await options.db.query.task_subtasks.findFirst({
-          where: (table, { and, eq, isNull }) =>
-            and(eq(table.owner_run_id, id), isNull(table.accepted_at), isNull(table.deleted_at)),
-        });
-        const pendingWait = await options.db.query.task_run_followups.findFirst({
-          where: (table, { and, eq, inArray }) =>
-            and(
-              eq(table.run_id, id),
-              eq(table.kind, "scheduled_wait"),
-              inArray(table.status, ["queued", "blocked"]),
-            ),
-        });
-        if (outstanding || pendingWait) status = "waiting";
-      }
       const run = await service.updateRun(id, { ...input, status });
 
       if (run) {
