@@ -118,7 +118,8 @@ export function createTaskServiceContext(
       }))
     )
       return;
-    if (run.status === "waiting") {
+    const needsReview = run.needsHumanReview || run.outcome === "needs_human_review";
+    if (run.status === "waiting" && !needsReview) {
       await options.db
         .update(tasks)
         .set({ status: "queued", updated_at: now() })
@@ -128,7 +129,7 @@ export function createTaskServiceContext(
     const pendingReply = await options.db.query.task_run_followups.findFirst({
       where: (table, { and, eq }) => and(eq(table.run_id, run.id), eq(table.status, "queued")),
     });
-    if (pendingReply && run.status !== "cancelled") {
+    if (pendingReply && run.status !== "cancelled" && !needsReview) {
       await options.db
         .update(tasks)
         .set({ status: "queued", updated_at: now() })

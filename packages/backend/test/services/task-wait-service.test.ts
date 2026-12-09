@@ -120,6 +120,14 @@ describe("scheduled task waits", () => {
       expect(queue.next("owner", new Date(timer.dueAt!))).toBeUndefined();
     },
   );
+  it.each([{ needsHumanReview: true }, { outcome: "needs_human_review" as const }])(
+    "keeps the task in Review with a pending timer: %j",
+    async (review) => {
+      schedule();
+      const run = await tasks.setRunStatus(runId, "completed", review);
+      expect((await tasks.get(run!.taskId))?.status).toBe("review");
+    },
+  );
   it("rejects a stale timer claim after review is requested", async () => {
     const timer = schedule();
     const stale = await tasks.setRunStatus(runId, "completed");
