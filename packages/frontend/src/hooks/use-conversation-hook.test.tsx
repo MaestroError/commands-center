@@ -201,6 +201,43 @@ describe("useConversation", () => {
     vi.mocked(cancelLiveRequest).mockResolvedValue({ ok: true });
   });
 
+  it("hydrates automatic origin for a timer delivered into an open task chat", async () => {
+    const message = {
+      id: "timer-message",
+      conversationId: "conv-1",
+      role: "user" as const,
+      content: "Your scheduled wait is due.",
+      parts: [],
+      attachments: [],
+      createdAt: "2026-01-01T00:02:00.000Z",
+      updatedAt: "2026-01-01T00:02:00.000Z",
+    };
+    vi.mocked(getActiveConversation).mockResolvedValue(
+      makeSnapshot({
+        current: makeConversation({ source: "task_run", taskRunId: "run-1" }),
+      }),
+    );
+    vi.mocked(getConversation).mockResolvedValue(
+      makeConversation({
+        source: "task_run",
+        taskRunId: "run-1",
+        messages: [{ ...message, automaticOrigin: "scheduled_wait" }],
+      }),
+    );
+    vi.mocked(connectConversationEvents).mockImplementation((_id, signal) =>
+      connectedThen(
+        { type: "message.updated", properties: { sessionID: "sess-1", message } },
+        signal,
+      ),
+    );
+    const { result } = renderHook(() => useConversation("writer"), {
+      wrapper: createWrapper(createQueryClient()),
+    });
+    await waitFor(() =>
+      expect(result.current.conversation?.messages[0]?.automaticOrigin).toBe("scheduled_wait"),
+    );
+  });
+
   it("loads the active conversation for the resolved agent", async () => {
     const queryClient = createQueryClient();
     const { result } = renderHook(() => useConversation("writer"), {

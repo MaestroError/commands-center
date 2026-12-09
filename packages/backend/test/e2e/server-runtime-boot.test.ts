@@ -10,7 +10,9 @@ import {
   startServerRuntime,
   installSignalHandlers,
   type StartedServerRuntime,
+  type StartServerRuntimeOptions,
 } from "../../src/lib/start-server-runtime.js";
+import { conversations } from "../../src/db/schema/conversations.js";
 import { createEmbeddedRuntime } from "../../src/opencode/embedded-runtime.js";
 import { createLocalModelProvider } from "./model-provider.js";
 
@@ -19,12 +21,16 @@ describe("normal embedded runtime startup", () => {
   let provider: Awaited<ReturnType<typeof createLocalModelProvider>>;
   let runtime: StartedServerRuntime;
   const savedHome = process.env["OPENCODE_TEST_HOME"];
-  async function boot(port = 0): Promise<StartedServerRuntime> {
+  async function boot(
+    port = 0,
+    register?: StartServerRuntimeOptions["register"],
+  ): Promise<StartedServerRuntime> {
     return startServerRuntime({
       cwd: workspace,
       env: { NODE_ENV: "test", CC_WORKSPACE_DIR: workspace, CC_LOG_LEVEL: "silent" },
       overrides: { host: "127.0.0.1", port },
       installSignalHandlers: false,
+      register,
       createEmbeddedRuntime: (options) =>
         createEmbeddedRuntime({
           ...options,
@@ -74,6 +80,53 @@ describe("normal embedded runtime startup", () => {
       opencode: { healthy: true, url: "embedded://local" },
     });
   });
+  it("starts the scheduler while chat recovery is still pending", async () => {
+    await runtime.drain("manual");
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started = false;
+    let recoveryEntered = false;
+    const booting = boot(0, async (_server, context) => {
+      const specialist = await context.workspaceServices!.specialists.create({
+        name: "Recovery test",
+        role: "Tester",
+        instructions: "Test",
+        defaultModel: "local-e2e/test",
+        capabilities: {},
+      });
+      context.database.db
+        .insert(conversations)
+        .values({
+          id: "pending-recovery",
+          agent_id: specialist.id,
+          opencode_session_id: "missing-session",
+          status: "active",
+          source: "chat",
+          created_at: new Date(),
+          updated_at: new Date(),
+        })
+        .run();
+      vi.spyOn(context.opencodeService, "getSessionStatus").mockImplementation(async () => {
+        recoveryEntered = true;
+        await gate;
+        return { type: "idle" };
+      });
+    }).then((value) => {
+      runtime = value;
+      started = true;
+      return value;
+    });
+    try {
+      await expect.poll(() => recoveryEntered, { timeout: 10000 }).toBe(true);
+      await expect.poll(() => started, { timeout: 1000 }).toBe(true);
+      expect(runtime.taskSchedulerService!.getStatus().state).toBe("running");
+    } finally {
+      release();
+      await booting;
+    }
+  }, 30000);
   it("keeps engine storage inside the workspace", async () => {
     expect(
       (await readFile(join(workspace, ".cc/opencode-v2/engine.db"))).subarray(0, 15).toString(),

@@ -23,6 +23,7 @@ type ActivityKindMeta = {
 
 const REGISTRY: Record<ActivityKind, ActivityKindMeta> = {
   secret_request: { icon: KeyRound, label: "Secret requested" },
+  task_waiting: { icon: Info, label: "Task waiting" },
   task_completed: { icon: CheckCircle2, label: "Task completed" },
   task_needs_review: { icon: Eye, label: "Needs review" },
   feedback_resolved: { icon: MessageSquare, label: "Feedback resolved" },

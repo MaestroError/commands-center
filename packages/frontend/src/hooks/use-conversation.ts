@@ -82,6 +82,7 @@ export type ConversationState = {
 };
 
 export type Action =
+  | { type: "HYDRATE_MESSAGE_ORIGINS"; detail: ConversationDetail }
   | { type: "HYDRATE"; snapshot: { current: ConversationDetail; previous: ConversationSummary[] } }
   | { type: "HYDRATE_DETAIL"; detail: ConversationDetail; previous?: ConversationSummary[] }
   | {
@@ -175,6 +176,23 @@ function liveInteractionState(
 
 export function conversationReducer(state: ConversationState, action: Action): ConversationState {
   switch (action.type) {
+    case "HYDRATE_MESSAGE_ORIGINS": {
+      if (state.conversation?.id !== action.detail.id) return state;
+      const origins = new Map(
+        action.detail.messages.map((message) => [message.id, message.automaticOrigin]),
+      );
+      return {
+        ...state,
+        conversation: {
+          ...state.conversation,
+          messages: state.conversation.messages.map((message) =>
+            origins.get(message.id)
+              ? { ...message, automaticOrigin: origins.get(message.id) }
+              : message,
+          ),
+        },
+      };
+    }
     case "HYDRATE":
       return {
         ...state,
@@ -656,6 +674,26 @@ export function useConversation(agentSlug: string, conversationId?: string): Use
   // 3. Manage SSE connection
   const activeConversationId = state.conversation?.id ?? null;
   const activeAgentId = agent?.id;
+  const taskRunId = state.conversation?.taskRunId;
+  const latestUserMessageId = state.conversation?.messages.findLast(
+    (message) => message.role === "user",
+  )?.id;
+  const sessionStatusType = state.sessionStatus.type;
+
+  useEffect(() => {
+    if (!activeConversationId || !activeAgentId || !taskRunId || !latestUserMessageId) return;
+    let cancelled = false;
+    void getConversation(activeAgentId, activeConversationId)
+      .then((detail) => {
+        if (!cancelled) dispatch({ type: "HYDRATE_MESSAGE_ORIGINS", detail });
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) console.warn("Could not refresh task message attribution.", error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeConversationId, activeAgentId, taskRunId, latestUserMessageId, sessionStatusType]);
 
   useEffect(() => {
     if (!activeConversationId || !activeAgentId) return;

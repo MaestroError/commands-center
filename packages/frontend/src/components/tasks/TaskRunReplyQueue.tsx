@@ -22,23 +22,30 @@ export function TaskRunReplyQueue({ taskId, runId }: { taskId: string; runId: st
           <li key={reply.id} className="rounded-md border border-border p-2">
             <p className="whitespace-pre-wrap">{reply.body}</p>
             <p className="text-sm text-text-secondary">
-              {reply.kind === "team_result"
-                ? "CC team result"
-                : reply.kind === "team_revision"
-                  ? "Owner revision request"
-                  : reply.kind === "review_answer"
-                    ? "Review answer"
-                    : reply.kind === "recovery"
-                      ? "Model fallback"
-                      : "Operator reply"}{" "}
+              {reply.kind === "scheduled_wait"
+                ? "CC scheduled wait"
+                : reply.kind === "team_result"
+                  ? "CC team result"
+                  : reply.kind === "team_revision"
+                    ? "Owner revision request"
+                    : reply.kind === "review_answer"
+                      ? "Review answer"
+                      : reply.kind === "recovery"
+                        ? "Model fallback"
+                        : "Operator reply"}{" "}
               · {reply.status === "sending" ? "Delivered — awaiting answer" : reply.status}
             </p>
+            {reply.dueAt && (
+              <p className="text-sm text-text-secondary">
+                Scheduled for {new Date(reply.dueAt).toLocaleString()}
+              </p>
+            )}
             {reply.waitingReason && (
               <p className="text-sm text-text-secondary">{reply.waitingReason}</p>
             )}
             {(reply.status === "queued" ||
               (reply.status === "blocked" && !reply.deliveryStartedAt)) &&
-              ["operator_reply", "review_answer"].includes(reply.kind) && (
+              ["operator_reply", "review_answer", "scheduled_wait"].includes(reply.kind) && (
                 <Button
                   variant="secondary"
                   disabled={mutations.cancelRunFollowup.isPending}
@@ -46,7 +53,7 @@ export function TaskRunReplyQueue({ taskId, runId }: { taskId: string; runId: st
                     mutations.cancelRunFollowup.mutate({ taskId, runId, id: reply.id })
                   }
                 >
-                  Cancel queued reply
+                  {reply.kind === "scheduled_wait" ? "Cancel wait" : "Cancel queued reply"}
                 </Button>
               )}
             {reply.status === "blocked" && reply.deliveryStartedAt && (

@@ -1165,3 +1165,42 @@ describe("unhandled events", () => {
     expect(next).toBe(initialState);
   });
 });
+
+describe("HYDRATE_MESSAGE_ORIGINS", () => {
+  it("preserves streamed text while applying persisted origin", () => {
+    const state = {
+      ...initialState,
+      conversation: makeConversation({ messages: [makeMessage({ content: "live text" })] }),
+    };
+    const next = conversationReducer(state, {
+      type: "HYDRATE_MESSAGE_ORIGINS",
+      detail: makeConversation({
+        messages: [makeMessage({ content: "old text", automaticOrigin: "scheduled_wait" })],
+      }),
+    });
+    expect(next.conversation?.messages[0]).toMatchObject({
+      content: "live text",
+      automaticOrigin: "scheduled_wait",
+    });
+  });
+  it("does not restore deleted messages from an attribution response", () => {
+    const state = { ...initialState, conversation: makeConversation() };
+    expect(
+      conversationReducer(state, {
+        type: "HYDRATE_MESSAGE_ORIGINS",
+        detail: makeConversation({
+          messages: [makeMessage({ automaticOrigin: "scheduled_wait" })],
+        }),
+      }).conversation?.messages,
+    ).toEqual([]);
+  });
+  it("ignores attribution for a different conversation", () => {
+    const state = { ...initialState, conversation: makeConversation() };
+    expect(
+      conversationReducer(state, {
+        type: "HYDRATE_MESSAGE_ORIGINS",
+        detail: makeConversation({ id: "old-conversation" }),
+      }),
+    ).toBe(state);
+  });
+});

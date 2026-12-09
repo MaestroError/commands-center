@@ -156,8 +156,8 @@ describe("task routes", () => {
       expect(updated.json().status).toBe("ready_to_check");
       expect(duplicated.statusCode).toBe(201);
       expect(duplicated.json().id).not.toBe(task.id);
-      expect(duplicated.json().title).toBe("Ship stable release copy");
-      expect(duplicated.json().enabled).toBe(false);
+      expect(duplicated.json().title).toBe("Ship stable release Copy");
+      expect(duplicated.json().enabled).toBe(true);
       expect(disabled.statusCode).toBe(200);
       expect(disabled.json().status).toBe("disabled");
       expect(enabled.statusCode).toBe(200);

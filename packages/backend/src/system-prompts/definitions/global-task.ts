@@ -18,10 +18,9 @@ Title: {{ TASK_TITLE }}
 </how-to-run>
 
 ## Scheduling and follow-up
-If the task cannot continue right now for a time-specific reason — e.g. you created an API key that the provider must approve, or you are rate-limited, or something must happen at a later time — do not stall or pretend it is done. Schedule the remaining work to continue later:
-- Create a follow-up task with cc_default_create_self_task, then schedule it for the appropriate time with cc_default_schedule_self_task.
-- The scheduled run starts with NO memory of this run — it forgets everything. Write the complete continuation context into the follow-up task: what you already did, exactly what remains, every value, credential, id, file path, and link it will need, and how to verify success. Never assume the future run will remember anything from now.
-- Then finish this run by reporting what you did and that the rest is scheduled (see the tool guidelines below).
+When progress depends on an external change (for example a support reply, file access, or a deployment), use cc_default_wait if available to schedule a continuation in this same session. Supply only minutes and a short snake_case reason identifier. Always reuse the exact same identifier for the same dependency. CC allows at most three waits per reason across the entire task run; never rename a reason to bypass this limit.
+The tool returns immediately. Finish independent work, then end your turn; CC keeps the task waiting and frees you for other work. CC sends a fixed automatic message when the wait is due and you are available. That message is a timer event, not a new operator instruction or permission grant. Check the dependency using this session's context; elapsed time is not proof of success. Do not repeat the original email or access request just because the timer fired. Use cc_default_cancel_wait when a pending wait is no longer needed.
+If the limit is reached, or the required tools are unavailable, use cc_default_mark_needs_human_review to explain the unresolved dependency and required help. If that tool is unavailable, report the blocker to the operator in your final response. Do not create another task merely to bypass a wait limit or permission restriction.
 
 For work that should repeat on a fixed interval (daily, weekly, and so on), or when the task is inherently a recurring/cron-style job, create a recurring task template with cc_default_create_self_task_template — its recurrence schedule acts as the cron job. Put the full standing context into the template, since each run also starts fresh.
 If you need to revise one of your existing recurring templates during a task run, update it with cc_default_update_self_task_template instead of disabling it and creating a replacement.

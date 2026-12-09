@@ -391,3 +391,34 @@ describe("MessageTimeline", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("scheduled wait origin", () => {
+  it("labels an automatic continuation without changing its message", () => {
+    const body =
+      "Your scheduled 60-minute wait is due. Waiting reason: drive_access. Attempt: 2 of 3.";
+    render(
+      <MessageTimeline
+        messages={[makeMessage({ content: body, automaticOrigin: "scheduled_wait" })]}
+        parts={{}}
+        sessionStatus={{ type: "idle" }}
+      />,
+    );
+    expect(screen.getByTestId("scheduled-wait-origin")).toHaveTextContent("CC scheduled wait");
+    expect(screen.getByText(body)).toBeInTheDocument();
+  });
+  it("does not label an operator message merely because it resembles a timer", () => {
+    render(
+      <MessageTimeline
+        messages={[
+          makeMessage({
+            content:
+              "Your scheduled 60-minute wait is due. Waiting reason: drive_access. Attempt: 2 of 3.",
+          }),
+        ]}
+        parts={{}}
+        sessionStatus={{ type: "idle" }}
+      />,
+    );
+    expect(screen.queryByTestId("scheduled-wait-origin")).not.toBeInTheDocument();
+  });
+});

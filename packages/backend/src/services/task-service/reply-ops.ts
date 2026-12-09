@@ -8,6 +8,7 @@ import { z } from "zod";
 import { createId, now } from "../../db/ids.js";
 import { agents, task_run_followups, task_runs, tasks } from "../../db/schema/index.js";
 import { ConflictError } from "../../lib/api-error.js";
+import { reconcileTaskContinuations } from "../task-continuation-reconciliation.js";
 import type { TaskServiceContext } from "./context.js";
 import { mapTaskRunFollowup } from "./mappers.js";
 
@@ -100,36 +101,52 @@ export function createTaskReplyOps(ctx: TaskServiceContext) {
       input: { answerBody?: string; answeredAt: string },
     ): Promise<TaskRunFollowup | undefined> {
       const answeredAtDate = new Date(z.string().datetime().parse(input.answeredAt));
-      const [row] = await options.db
-        .update(task_run_followups)
-        .set({
-          status: "answered",
-          answer_body: input.answerBody ?? null,
-          answered_at: answeredAtDate,
-          error_message: null,
-          updated_at: now(),
-        })
-        .where(and(eq(task_run_followups.id, followupId), eq(task_run_followups.status, "sending")))
-        .returning();
+      return Promise.resolve(
+        options.db.transaction((tx) => {
+          const row = tx
+            .update(task_run_followups)
+            .set({
+              status: "answered",
+              answer_body: input.answerBody ?? null,
+              answered_at: answeredAtDate,
+              error_message: null,
+              updated_at: now(),
+            })
+            .where(
+              and(eq(task_run_followups.id, followupId), eq(task_run_followups.status, "sending")),
+            )
+            .returning()
+            .get();
 
-      return row ? mapTaskRunFollowup(row) : undefined;
+          if (row) reconcileTaskContinuations(tx, row);
+          return row ? mapTaskRunFollowup(row) : undefined;
+        }),
+      );
     },
 
     async markFollowupFailed(
       followupId: string,
       errorMessage: string,
     ): Promise<TaskRunFollowup | undefined> {
-      const [row] = await options.db
-        .update(task_run_followups)
-        .set({
-          status: "failed",
-          error_message: errorMessage,
-          updated_at: now(),
-        })
-        .where(and(eq(task_run_followups.id, followupId), eq(task_run_followups.status, "sending")))
-        .returning();
+      return Promise.resolve(
+        options.db.transaction((tx) => {
+          const row = tx
+            .update(task_run_followups)
+            .set({
+              status: "failed",
+              error_message: errorMessage,
+              updated_at: now(),
+            })
+            .where(
+              and(eq(task_run_followups.id, followupId), eq(task_run_followups.status, "sending")),
+            )
+            .returning()
+            .get();
 
-      return row ? mapTaskRunFollowup(row) : undefined;
+          if (row) reconcileTaskContinuations(tx, row);
+          return row ? mapTaskRunFollowup(row) : undefined;
+        }),
+      );
     },
   };
 }

@@ -1,3 +1,4 @@
+import { Toast } from "@/components/ui/toast";
 // Split out of TasksPage.tsx (issue #99).
 
 import { PageHeader } from "@/components/common/PageHeader";
@@ -96,8 +97,7 @@ export function TaskListPage() {
     setActionError(undefined);
 
     try {
-      const duplicated = await mutations.duplicate.mutateAsync(task.id);
-      void navigate(`/tasks/${duplicated.id}/edit${currentSearch}`);
+      await mutations.duplicate.mutateAsync(task.id);
     } catch (error) {
       setActionError(readError(error) ?? "Task could not be duplicated.");
     }
@@ -159,6 +159,11 @@ export function TaskListPage() {
         />
       ) : null}
       {actionError ? <ErrorState description={actionError} title="Task action failed." /> : null}
+      {mutations.duplicate.isSuccess && (
+        <Toast variant="success" onDismiss={() => mutations.duplicate.reset()}>
+          Added new task to backlog
+        </Toast>
+      )}
       {!isLoading && !error && view === "board" && boardTasks.length === 0 ? (
         <EmptyState
           action={
@@ -208,9 +213,6 @@ export function TaskListPage() {
           onQueue={(task) => mutations.trigger.mutate({ id: task.id })}
           onReview={(task) =>
             void mutations.update.mutate({ id: task.id, input: { status: "review" } })
-          }
-          onReopen={(task) =>
-            void mutations.update.mutate({ id: task.id, input: { status: "backlog" } })
           }
           onSelect={(task) => setSelectedTask(searchParams, setSearchParams, task.id)}
           schedulerStateByTaskId={schedulerStateByTaskId}
@@ -307,11 +309,10 @@ export function TaskListPage() {
           onAccept={(task) => void mutations.accept.mutate(task.id)}
           onArchive={(task) => void mutations.archive.mutate(task.id)}
           onClose={() => clearSelectedTask(searchParams, setSearchParams)}
+          onDuplicate={(task) => void handleDuplicateTask(task)}
+          duplicating={mutations.duplicate.isPending}
           onQueue={(task) => mutations.trigger.mutate({ id: task.id })}
           onRestore={(task) => void mutations.restore.mutate(task.id)}
-          onReopen={(task) =>
-            void mutations.update.mutate({ id: task.id, input: { status: "backlog" } })
-          }
           onUpdateContext={(task, context) => {
             mutations.updateContext.mutate({
               id: task.id,

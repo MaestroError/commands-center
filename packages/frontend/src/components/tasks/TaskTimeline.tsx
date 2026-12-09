@@ -88,7 +88,9 @@ export function TaskTimeline(props: {
           )}
         </div>
       )}
-      {root?.status === "waiting" && <p>Waiting for assignment results or owner acceptance.</p>}
+      {root?.status === "waiting" && (
+        <p>Waiting for a scheduled continuation, assignment results, or owner acceptance.</p>
+      )}
       {(replies.isLoading || assignments.isLoading) && <p>Loading task history…</p>}
       {(replies.error ?? assignments.error) && (
         <p role="alert">Task history could not be loaded.</p>
@@ -146,11 +148,16 @@ export function TaskTimeline(props: {
                   {!entry.reply.runId && entry.reply.status === "queued" && (
                     <p>Waiting for the task’s first execution.</p>
                   )}
+                  {entry.reply.dueAt && (
+                    <p>Scheduled for {new Date(entry.reply.dueAt).toLocaleString()}</p>
+                  )}
                   {entry.reply.waitingReason && entry.reply.runId && (
                     <p>{entry.reply.waitingReason}</p>
                   )}
                   {entry.reply.errorMessage && <p role="alert">{entry.reply.errorMessage}</p>}
-                  {["operator_reply", "review_answer"].includes(entry.reply.kind) &&
+                  {["operator_reply", "review_answer", "scheduled_wait"].includes(
+                    entry.reply.kind,
+                  ) &&
                     (entry.reply.status === "queued" ||
                       (entry.reply.status === "blocked" && !entry.reply.deliveryStartedAt)) && (
                       <Button
@@ -163,7 +170,9 @@ export function TaskTimeline(props: {
                           })
                         }
                       >
-                        Cancel queued reply
+                        {entry.reply.kind === "scheduled_wait"
+                          ? "Cancel wait"
+                          : "Cancel queued reply"}
                       </Button>
                     )}
                 </div>

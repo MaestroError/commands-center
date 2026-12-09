@@ -288,11 +288,16 @@ export function mapTaskRunFollowup(row: typeof task_run_followups.$inferSelect):
     requestId: row.request_id?.startsWith("operator:")
       ? row.request_id.slice("operator:".length)
       : (row.request_id ?? undefined),
+    dueAt: row.due_at?.toISOString(),
+    waitReason: row.wait_reason ?? undefined,
+    waitAttempt: row.wait_attempt ?? undefined,
     deliveredAt: row.delivered_at?.toISOString(),
     deliveryStartedAt: row.delivery_started_at?.toISOString(),
     waitingReason:
       row.status === "queued"
-        ? "Waiting for the specialist and a safe turn boundary."
+        ? row.due_at && row.due_at > new Date()
+          ? `Scheduled for ${row.due_at.toISOString()}.`
+          : "Waiting for the specialist and a safe turn boundary."
         : row.status === "blocked"
           ? (row.error_message ?? "Delivery requires attention.")
           : undefined,

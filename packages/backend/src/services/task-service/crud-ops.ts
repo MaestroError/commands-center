@@ -1,3 +1,4 @@
+import { createTaskReplyQueueService } from "../task-reply-queue-service.js";
 import { type TaskPermissionProfile, taskPermissionProfileSchema } from "@cc/shared/schemas";
 // createTaskCrudOps: task-service methods split out of the god-file (issue #99).
 
@@ -122,7 +123,7 @@ export function createTaskCrudOps(ctx: TaskServiceContext, service: TaskServiceR
           defaultAgentId: task.defaultAgentId,
           model: task.model,
           fallbackModels: task.fallbackModels,
-          title: `${task.title} copy`,
+          title: `${task.title} Copy`,
           description: task.description,
           context: task.context,
           todos: task.todos.map((todo) => ({
@@ -130,7 +131,8 @@ export function createTaskCrudOps(ctx: TaskServiceContext, service: TaskServiceR
             status: todo.status,
           })),
           permissionProfile: normalizeCopiedPermissions(task.permissionProfile),
-          enabled: false,
+          enabled: true,
+          status: "backlog",
         });
       }
 
@@ -145,7 +147,7 @@ export function createTaskCrudOps(ctx: TaskServiceContext, service: TaskServiceR
         defaultAgentId: task.defaultAgentId,
         model: task.model,
         fallbackModels: task.fallbackModels,
-        title: `${task.title} copy`,
+        title: `${task.title} Copy`,
         description: task.description,
         context: task.context,
         todos: task.todos.map((todo) => ({
@@ -153,7 +155,8 @@ export function createTaskCrudOps(ctx: TaskServiceContext, service: TaskServiceR
           status: todo.status,
         })),
         permissionProfile: normalizeCopiedPermissions(task.permissionProfile),
-        enabled: false,
+        enabled: true,
+        status: "backlog",
       });
     },
 
@@ -280,6 +283,7 @@ export function createTaskCrudOps(ctx: TaskServiceContext, service: TaskServiceR
         throw new Error("Failed to update task record.");
       }
 
+      if (archived) createTaskReplyQueueService(options.db).cancelWaitsForTask(id);
       return mapTask(row);
     },
 
@@ -332,6 +336,7 @@ export function createTaskCrudOps(ctx: TaskServiceContext, service: TaskServiceR
       if (!row) {
         throw new Error("Failed to archive task record.");
       }
+      createTaskReplyQueueService(options.db).cancelWaitsForTask(id);
 
       return mapTask(row);
     },
@@ -466,6 +471,7 @@ export function createTaskCrudOps(ctx: TaskServiceContext, service: TaskServiceR
         .where(and(eq(tasks.id, id), isNull(tasks.deleted_at)))
         .returning({ id: tasks.id });
 
+      if (row) createTaskReplyQueueService(options.db).cancelWaitsForTask(id);
       return row !== undefined;
     },
   };

@@ -1,4 +1,8 @@
 import {
+  createWaitToolDefinitions,
+  waitToolMetadata,
+} from "./groups/cc-default/tools/wait-tools.js";
+import {
   createTeamToolDefinitions,
   teamToolMetadata,
 } from "./groups/cc-default/tools/team-tools.js";
@@ -309,6 +313,7 @@ export function createCcManagedMcpServerRegistry(options: {
   }
 
   const defaultTools: CcManagedToolDefinition[] = [
+    ...(options.db ? createWaitToolDefinitions(options.db) : []),
     ...(options.taskExecutionService?.teams
       ? createTeamToolDefinitions(options.taskExecutionService.teams)
       : []),
@@ -404,6 +409,7 @@ export function createCcManagedMcpServerRegistry(options: {
       toolCallTimeoutMs: 15 * 1000,
       catalogTools: [
         ...teamToolMetadata,
+        ...waitToolMetadata,
         requestSecretToolMetadata,
         listSpecialistsToolMetadata,
         getSelfProfileToolMetadata,

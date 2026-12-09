@@ -16,11 +16,13 @@ import {
   type TaskRun,
   type TaskStatus,
 } from "@cc/shared/schemas";
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { now } from "../../db/ids.js";
 import {
-  type task_runs,
+  task_runs,
+  task_subtasks,
+  task_run_followups,
   task_scheduler_state,
   task_templates,
   tasks,
@@ -109,83 +111,86 @@ export function createTaskServiceContext(
     return run;
   }
 
-  async function applyTaskStatusForTerminalRun(run: TaskRun): Promise<void> {
-    if (
-      run.subtaskId &&
-      (await options.db.query.task_subtasks.findFirst({
-        where: (table, { and, eq, isNotNull }) =>
-          and(eq(table.id, run.subtaskId!), isNotNull(table.owner_run_id)),
-      }))
-    )
-      return;
-    if (run.status === "waiting") {
-      await options.db
-        .update(tasks)
-        .set({ status: "queued", updated_at: now() })
-        .where(eq(tasks.id, run.taskId));
-      return;
-    }
-    const pendingReply = await options.db.query.task_run_followups.findFirst({
-      where: (table, { and, eq }) => and(eq(table.run_id, run.id), eq(table.status, "queued")),
-    });
-    if (pendingReply && run.status !== "cancelled") {
-      await options.db
-        .update(tasks)
-        .set({ status: "queued", updated_at: now() })
-        .where(eq(tasks.id, run.taskId));
-      return;
-    }
-    const status = run.subtaskId
-      ? await getTaskStatusAfterTerminalSubtaskRun(run)
-      : getTaskStatusAfterTerminalRun(run);
-
-    if (!status) {
-      return;
-    }
-
-    const timestamp = now();
-
-    await options.db
-      .update(tasks)
-      .set({
-        status,
-        latest_run_id: run.id,
-        ...(run.finalMessage === undefined ? {} : { latest_final_message: run.finalMessage }),
-        // Always track the latest run's explicit result (clearing a stale value
-        // from a previous run when this run set none).
-        latest_result_text: run.resultText ?? null,
-        updated_at: timestamp,
-      })
-      .where(and(eq(tasks.id, run.taskId), isNull(tasks.deleted_at)));
+  async function applyTaskStatusForTerminalRun(snapshot: TaskRun): Promise<void> {
+    return Promise.resolve(
+      options.db.transaction((tx) => {
+        const row = tx.select().from(task_runs).where(eq(task_runs.id, snapshot.id)).get();
+        if (!row) return;
+        const run = mapTaskRun(row);
+        if (
+          run.subtaskId &&
+          tx
+            .select()
+            .from(task_subtasks)
+            .where(and(eq(task_subtasks.id, run.subtaskId), isNotNull(task_subtasks.owner_run_id)))
+            .get()
+        )
+          return;
+        const needsReview = run.needsHumanReview || run.outcome === "needs_human_review";
+        const pendingReply = tx
+          .select()
+          .from(task_run_followups)
+          .where(
+            and(eq(task_run_followups.run_id, run.id), eq(task_run_followups.status, "queued")),
+          )
+          .get();
+        if (
+          !needsReview &&
+          (run.status === "waiting" || (pendingReply && run.status !== "cancelled"))
+        ) {
+          tx.update(tasks)
+            .set({ status: "queued", updated_at: now() })
+            .where(eq(tasks.id, run.taskId))
+            .run();
+          return;
+        }
+        const status = run.subtaskId
+          ? getTaskStatusAfterTerminalSubtaskRun(run, tx)
+          : getTaskStatusAfterTerminalRun(run);
+        if (!status) return;
+        tx.update(tasks)
+          .set({
+            status,
+            latest_run_id: run.id,
+            ...(run.finalMessage === undefined ? {} : { latest_final_message: run.finalMessage }),
+            latest_result_text: run.resultText ?? null,
+            updated_at: now(),
+          })
+          .where(and(eq(tasks.id, run.taskId), isNull(tasks.deleted_at)))
+          .run();
+      }),
+    );
   }
 
-  async function getTaskStatusAfterTerminalSubtaskRun(
+  function getTaskStatusAfterTerminalSubtaskRun(
     run: TaskRun,
-  ): Promise<TaskStatus | undefined> {
+    db: Pick<AppDb, "select"> = options.db,
+  ): TaskStatus | undefined {
     const status = getTaskStatusAfterTerminalRun(run);
 
     if (!status) {
       return undefined;
     }
 
-    const subtaskRows = await options.db.query.task_subtasks.findMany({
-      where: (table, operators) =>
-        operators.and(
-          operators.eq(table.task_id, run.taskId),
-          operators.isNotNull(table.feedback_id),
-          operators.isNull(table.deleted_at),
+    const subtaskRows = db
+      .select()
+      .from(task_subtasks)
+      .where(
+        and(
+          eq(task_subtasks.task_id, run.taskId),
+          isNotNull(task_subtasks.feedback_id),
+          isNull(task_subtasks.deleted_at),
         ),
-      orderBy: (table, operators) => [operators.asc(table.created_at)],
-    });
-
-    if (subtaskRows.length === 0) {
-      return status;
-    }
-
-    const runRows = await options.db.query.task_runs.findMany({
-      where: (table, operators) => operators.eq(table.task_id, run.taskId),
-      orderBy: (table, operators) => [operators.desc(table.created_at)],
-    });
+      )
+      .orderBy(asc(task_subtasks.created_at))
+      .all();
+    if (subtaskRows.length === 0) return status;
+    const runRows = db
+      .select()
+      .from(task_runs)
+      .where(eq(task_runs.task_id, run.taskId))
+      .orderBy(desc(task_runs.created_at))
+      .all();
     const runs = runRows.map(mapTaskRun);
     const subtaskIds = subtaskRows.map((subtask) => subtask.id);
     const hasPending = subtaskIds.some((subtaskId) => !hasTerminalSubtaskRun(subtaskId, runs));

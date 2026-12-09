@@ -16,6 +16,7 @@ type TerminalRun = Pick<
   | "taskId"
   | "subtaskId"
   | "status"
+  | "startedAt"
   | "outcome"
   | "resultText"
   | "finalMessage"
@@ -49,6 +50,18 @@ export function buildTerminalActivity(args: {
   isFeedbackSubtask: boolean;
 }): TerminalActivityInput | null {
   const { run, taskTitle, isFeedbackSubtask } = args;
+
+  if (run.status === "waiting" && !run.needsHumanReview && run.outcome !== "needs_human_review") {
+    if (run.subtaskId) return null;
+    return {
+      kind: "task_waiting",
+      level: "info",
+      title: `Task waiting: ${taskTitle}`,
+      body: "The task is waiting for a scheduled continuation or team assignment. Open the task to see its progress.",
+      payload: { taskId: run.taskId, taskRunId: run.id },
+      dedupeKey: `task_waiting:${run.id}:${run.startedAt ?? "initial"}`,
+    };
+  }
 
   if (run.status === "skipped") {
     return null;

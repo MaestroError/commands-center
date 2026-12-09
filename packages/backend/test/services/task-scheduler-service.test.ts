@@ -851,6 +851,7 @@ describe("createTaskSchedulerService", () => {
     const executionService = {
       trigger: vi.fn().mockRejectedValue(new Error("Trigger setup failed.")),
       queue: vi.fn().mockRejectedValue(new Error("Trigger setup failed.")),
+      wakeDueReplies: vi.fn(),
       runQueuedTask: vi.fn(),
       cancel: vi.fn(),
       listActiveRuns: vi.fn(),

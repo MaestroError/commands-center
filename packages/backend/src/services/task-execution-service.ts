@@ -216,6 +216,7 @@ export function createTaskExecutionService(options: TaskExecutionServiceOptions)
       return replyFlow.sendRunReply(runId, input);
     },
 
+    wakeDueReplies: replyFlow.wakeDueReplies,
     cancelRunReply: replyFlow.cancelRunReply,
     sendTaskReply: replyFlow.sendTaskReply,
     continueRun: replyFlow.continueRun,
@@ -1066,13 +1067,18 @@ export function createTaskExecutionService(options: TaskExecutionServiceOptions)
         const current = await findRun(run.id);
         if (
           current.startedAt === run.startedAt &&
-          current.status === run.status &&
-          current.status !== "waiting" &&
-          !current.hasActiveReply
+          (current.status === run.status ||
+            (run.status === "waiting" && current.status === "error" && current.needsHumanReview)) &&
+          (current.status === "waiting" ||
+            current.needsHumanReview ||
+            current.outcome === "needs_human_review" ||
+            !current.hasActiveReply)
         ) {
-          void finalizeRunArchive(current);
           void emitTerminalActivity(current);
-          void options.onRunTerminal?.(current);
+          if (current.status !== "waiting") {
+            void finalizeRunArchive(current);
+            void options.onRunTerminal?.(current);
+          }
         }
         scheduleAgentDrain(run.agentId);
       })

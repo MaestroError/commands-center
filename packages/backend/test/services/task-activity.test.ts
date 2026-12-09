@@ -17,6 +17,41 @@ function run(overrides: Partial<TaskRun>): TaskRun {
 }
 
 describe("buildTerminalActivity", () => {
+  it("keeps human review ahead of a waiting notification", () => {
+    expect(
+      buildTerminalActivity({
+        run: run({ status: "waiting", needsHumanReview: true }),
+        taskTitle: "Access",
+        isFeedbackSubtask: false,
+      })?.kind,
+    ).toBe("task_needs_review");
+  });
+  it("maps a waiting owner turn to an info notification", () => {
+    expect(
+      buildTerminalActivity({
+        run: run({ status: "waiting", outcome: "success", startedAt: "2026-12-07T16:00:00Z" }),
+        taskTitle: "Check access",
+        isFeedbackSubtask: false,
+      }),
+    ).toMatchObject({
+      kind: "task_waiting",
+      level: "info",
+      title: "Task waiting: Check access",
+      payload: { taskId: "task-1", taskRunId: "run-1" },
+      dedupeKey: "task_waiting:run-1:2026-12-07T16:00:00Z",
+    });
+  });
+
+  it("does not emit a task waiting notification for worker assignments", () => {
+    expect(
+      buildTerminalActivity({
+        run: run({ status: "waiting", subtaskId: "assignment-1" }),
+        taskTitle: "Check access",
+        isFeedbackSubtask: false,
+      }),
+    ).toBeNull();
+  });
+
   it("maps a successful plain run to task_completed", () => {
     const activity = buildTerminalActivity({
       run: run({ status: "completed", outcome: "success", resultText: "all done" }),

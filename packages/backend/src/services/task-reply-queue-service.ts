@@ -1,14 +1,14 @@
 import { createTaskRunFollowupInputSchema, type TaskRun } from "@cc/shared/schemas";
-import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { AppDb } from "../db/client.js";
 import { agents, task_run_followups, task_runs, tasks } from "../db/schema/index.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../lib/api-error.js";
-import { mapTaskRun, mapTaskRunFollowup } from "./task-service/mappers.js";
-import { getTaskStatusAfterTerminalRun } from "./task-service/status.js";
+import { mapTaskRunFollowup } from "./task-service/mappers.js";
+import { reconcileTaskContinuations } from "./task-continuation-reconciliation.js";
 
 export function createTaskReplyQueueService(db: AppDb) {
   const service = {
-    next(agentId: string) {
+    next(agentId: string, at = new Date()) {
       return db
         .select({ reply: task_run_followups, run: task_runs })
         .from(task_run_followups)
@@ -17,12 +17,14 @@ export function createTaskReplyQueueService(db: AppDb) {
           and(
             eq(task_runs.agent_id, agentId),
             eq(task_run_followups.status, "queued"),
+            sql`(${task_run_followups.kind} != 'scheduled_wait' or (${task_runs.needs_human_review} = 0 and coalesce(${task_runs.outcome}, '') != 'needs_human_review'))`,
+            sql`(${task_run_followups.due_at} is null or ${task_run_followups.due_at} <= ${at.getTime()})`,
             inArray(task_runs.status, ["completed", "failed", "error", "waiting"]),
             sql`not exists (select 1 from task_run_followups active_reply where active_reply.run_id = ${task_runs.id} and active_reply.status in ('delivering', 'sending', 'blocked'))`,
           ),
         )
         .orderBy(
-          sql`max(${task_run_followups.created_at}, coalesce(${task_runs.completed_at}, 0))`,
+          sql`max(${task_run_followups.created_at}, coalesce(${task_run_followups.due_at}, 0), coalesce(${task_runs.completed_at}, 0))`,
           task_run_followups.id,
         )
         .get();
@@ -47,7 +49,7 @@ export function createTaskReplyQueueService(db: AppDb) {
       if (["cancelled", "skipped"].includes(run.status))
         throw new BadRequestError("Cancelled or skipped runs cannot receive replies.");
     },
-    claim(id: string, run: TaskRun, baseline: number) {
+    claim(id: string, run: TaskRun, baseline: number, at = new Date()) {
       return db.transaction((tx) => {
         const current = tx.select().from(task_runs).where(eq(task_runs.id, run.id)).get();
         const reply = tx
@@ -59,6 +61,10 @@ export function createTaskReplyQueueService(db: AppDb) {
           !current ||
           !reply ||
           reply.status !== "queued" ||
+          reply.run_id !== run.id ||
+          (reply.kind === "scheduled_wait" &&
+            (current.needs_human_review || current.outcome === "needs_human_review")) ||
+          (reply.due_at !== null && reply.due_at > at) ||
           !["completed", "failed", "error", "waiting"].includes(current.status)
         )
           return false;
@@ -166,48 +172,34 @@ export function createTaskReplyQueueService(db: AppDb) {
                   isNull(task_run_followups.delivery_started_at),
                 ),
               ),
-              inArray(task_run_followups.kind, ["operator_reply", "review_answer"]),
+              inArray(task_run_followups.kind, [
+                "operator_reply",
+                "review_answer",
+                "scheduled_wait",
+              ]),
             ),
           )
           .returning()
           .get();
         if (!reply) throw new ConflictError("Only undelivered replies can be cancelled.");
-        const pending = tx
-          .select()
-          .from(task_run_followups)
-          .where(
-            and(
-              eq(task_run_followups.task_id, reply.task_id),
-              inArray(task_run_followups.status, ["queued", "delivering", "sending", "blocked"]),
-            ),
-          )
-          .get();
-        const active = tx
-          .select()
-          .from(task_runs)
-          .where(
-            and(
-              eq(task_runs.task_id, reply.task_id),
-              inArray(task_runs.status, ["queued", "running", "waiting"]),
-            ),
-          )
-          .get();
-        if (!pending && !active) {
-          const root = tx
-            .select()
-            .from(task_runs)
-            .where(and(eq(task_runs.task_id, reply.task_id), isNull(task_runs.subtask_id)))
-            .orderBy(desc(task_runs.created_at), desc(task_runs.id))
-            .get();
-          const status = root ? getTaskStatusAfterTerminalRun(mapTaskRun(root)) : undefined;
-          if (status)
-            tx.update(tasks)
-              .set({ status, updated_at: new Date() })
-              .where(and(eq(tasks.id, reply.task_id), eq(tasks.status, "queued")))
-              .run();
-        }
+        reconcileTaskContinuations(tx, reply);
         return mapTaskRunFollowup(reply);
       });
+    },
+    cancelWaitsForTask(taskId: string) {
+      const rows = db
+        .select()
+        .from(task_run_followups)
+        .where(
+          and(
+            eq(task_run_followups.task_id, taskId),
+            eq(task_run_followups.kind, "scheduled_wait"),
+            inArray(task_run_followups.status, ["queued", "blocked"]),
+            isNull(task_run_followups.delivery_started_at),
+          ),
+        )
+        .all();
+      for (const row of rows) service.cancelForTask(row.id, taskId);
     },
     cancelPending(runId: string) {
       db.update(task_run_followups)

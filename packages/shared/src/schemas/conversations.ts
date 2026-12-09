@@ -40,6 +40,7 @@ export const conversationMessageSchema = z.object({
   content: z.string(),
   parts: z.array(conversationPartSchema),
   attachments: z.array(conversationAttachmentSchema),
+  automaticOrigin: z.literal("scheduled_wait").optional(),
   parentId: z.string().min(1).optional(),
   error: conversationMessageErrorSchema.optional(),
   completedAt: z.string().datetime().optional(),

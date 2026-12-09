@@ -431,7 +431,9 @@ export async function startServerRuntime(
     auditPruneTimerRef.current.unref?.();
 
     await server.listen({ host: config.server.host, port: config.server.port });
-    await conversationService.resumeInteractiveChatWatchdogs();
+    void conversationService.resumeInteractiveChatWatchdogs().catch((error: unknown) => {
+      logger.error({ err: error }, "interactive chat watchdog resume failed");
+    });
     void taskExecutionService.resumeRunningTaskRuns().catch((error: unknown) => {
       logger.error({ err: error }, "task run monitor resume failed");
     });

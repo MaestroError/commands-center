@@ -94,7 +94,7 @@ submission can be cancelled directly from its queue.
 
 ## Current boundaries
 
-There is no CC wait/sleep tool. After delegation, an owner can end its turn; CC
+The CC wait tool is for external dependencies, not team results. After delegation, an owner can end its turn; CC
 keeps the goal waiting while freeing the specialist for another queued task.
 Worker results are persisted as notifications and automatically resume the original
 owner session once the specialist finishes its current task. Recovery retries missed

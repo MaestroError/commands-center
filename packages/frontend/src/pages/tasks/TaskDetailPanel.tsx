@@ -54,7 +54,8 @@ export function TaskDetailPanel(props: {
   onClose: () => void;
   onQueue: (task: Task) => void;
   onRestore: (task: Task) => void;
-  onReopen: (task: Task) => void;
+  onDuplicate: (task: Task) => void;
+  duplicating: boolean;
   onUpdateContext: (task: Task, context: Task["context"]) => void;
   onUploadContextAttachment: (task: Task, file: File) => void;
 }) {
@@ -327,7 +328,7 @@ export function TaskDetailPanel(props: {
                     onArchive={() => props.onArchive(task)}
                     onQueue={() => props.onQueue(task)}
                     onRestore={() => props.onRestore(task)}
-                    onReopen={() => props.onReopen(task)}
+                    onDuplicate={() => props.onDuplicate(task)}
                     task={task}
                   />
                   <Button
@@ -394,14 +395,27 @@ export function TaskDetailPanel(props: {
             >
               Open full page
             </Link>
-            <Button
-              variant="secondary"
-              disabled={mutations.update.isPending}
-              onClick={() => mutations.update.mutate({ id: task.id, input: { status: "backlog" } })}
-              type="button"
-            >
-              Back to Backlog
-            </Button>
+            {task.latestRunId || ["done", "ready_to_check"].includes(readBoardStatus(task)) ? (
+              <Button
+                variant="secondary"
+                disabled={props.duplicating}
+                onClick={() => props.onDuplicate(task)}
+                type="button"
+              >
+                Duplicate
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                disabled={mutations.update.isPending}
+                onClick={() =>
+                  mutations.update.mutate({ id: task.id, input: { status: "backlog" } })
+                }
+                type="button"
+              >
+                Back to Backlog
+              </Button>
+            )}
             <Link
               className={buttonVariants({ variant: "secondary" })}
               to={`/tasks/${task.id}/edit${buildFullPageSearch(props.currentSearch)}`}
@@ -426,7 +440,7 @@ function TaskPanelPrimaryActions(props: {
   onArchive: () => void;
   onQueue: () => void;
   onRestore: () => void;
-  onReopen: () => void;
+  onDuplicate: () => void;
 }) {
   const status = readBoardStatus(props.task);
 
@@ -473,8 +487,8 @@ function TaskPanelPrimaryActions(props: {
         <Button onClick={props.onArchive} type="button">
           Archive
         </Button>
-        <Button variant="secondary" onClick={props.onReopen} type="button">
-          Reopen
+        <Button variant="secondary" onClick={props.onDuplicate} type="button">
+          Duplicate
         </Button>
       </>
     );

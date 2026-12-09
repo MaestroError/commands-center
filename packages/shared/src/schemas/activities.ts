@@ -10,6 +10,7 @@ import { recurringTaskScheduleSchema, taskRunArtifactSchema } from "./tasks.js";
 export const activityKindSchema = z.enum([
   "secret_request",
   "task_completed",
+  "task_waiting",
   "task_needs_review",
   "feedback_resolved",
   "subtask_needs_review",

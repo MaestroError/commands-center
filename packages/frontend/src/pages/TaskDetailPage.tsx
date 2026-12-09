@@ -1,3 +1,4 @@
+import { Toast } from "@/components/ui/toast";
 import { Markdown } from "@/components/chat/Markdown";
 import { EmptyState, ErrorState, LoadingState } from "@/components/common/PageStates";
 import { TabBar } from "@/components/common/TabBar";
@@ -20,7 +21,7 @@ import {
 import type { Specialist, Task, TaskRun } from "@cc/shared/schemas";
 import { Check, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 import {
   aggregateRunArtifacts,
   buildTaskContextAttachmentHref,
@@ -83,7 +84,6 @@ function TaskOverview(props: {
   isLoading: boolean;
   error: unknown;
 }) {
-  const navigate = useNavigate();
   const location = useLocation();
   const mutations = useTaskMutations();
   const runsQuery = useTaskRunsQuery(props.task?.id);
@@ -107,8 +107,7 @@ function TaskOverview(props: {
     setActionError(undefined);
 
     try {
-      const duplicated = await mutations.duplicate.mutateAsync(task.id);
-      void navigate(`/tasks/${duplicated.id}/edit`);
+      await mutations.duplicate.mutateAsync(task.id);
     } catch (error) {
       setActionError(readError(error));
     }
@@ -225,6 +224,11 @@ function TaskOverview(props: {
         <ErrorState description={readError(props.error)} title="Task could not be loaded." />
       ) : null}
       {actionError ? <ErrorState description={actionError} title="Task action failed." /> : null}
+      {mutations.duplicate.isSuccess && (
+        <Toast variant="success" onDismiss={() => mutations.duplicate.reset()}>
+          Added new task to backlog
+        </Toast>
+      )}
       {!props.isLoading && !task ? (
         <EmptyState description="This task no longer exists." title="Task not found" />
       ) : null}
