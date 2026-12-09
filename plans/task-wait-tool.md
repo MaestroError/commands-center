@@ -291,3 +291,15 @@ typecheck, design-system audit, and frontend build passed. No commits made.
 Review validation: 226 targeted backend tests passed, including review/timer
 races, explicit operator answers, notification precedence, and queueing copies
 of tasks and templates. Workspace typecheck and targeted ESLint --fix passed.
+
+## PR #219 second review
+
+- [x] Refresh persisted automatic message origins for open task chats when a
+      user message arrives or the turn status changes, merging only attribution.
+- [x] Prioritize human review over pending timers in task board status.
+- [x] Correct the duplicate route test to expect enabled copies.
+- [x] Verify regression tests, lint and types; push and request another review.
+
+Validation: 141 frontend and 120 backend tests passed; targeted ESLint and
+workspace typecheck passed. An unrelated pending-interaction timing test failed
+once in the concurrent frontend run and passed on the full focused rerun.
