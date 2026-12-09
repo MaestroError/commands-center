@@ -303,3 +303,16 @@ of tasks and templates. Workspace typecheck and targeted ESLint --fix passed.
 Validation: 141 frontend and 120 backend tests passed; targeted ESLint and
 workspace typecheck passed. An unrelated pending-interaction timing test failed
 once in the concurrent frontend run and passed on the full focused rerun.
+
+## PR #219 cancellation and board review
+
+- [x] Make completion's pending-work decision and run write one SQLite transaction
+      shared with cancellation serialization; test cancellation between completion
+      entry and its write.
+- [x] Keep the Review badge ahead of waiting workers; test owner review with an
+      active waiting assignment.
+- [x] Run focused suites, lint/typecheck, commit each fix and resolve review threads.
+
+Validation: cancellation interleaving regression failed before the fix;
+212 backend tests and 132 Tasks page tests passed. Final wait suite (46 tests),
+ESLint --fix, workspace typecheck and design-system audit also passed.

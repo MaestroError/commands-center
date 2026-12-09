@@ -272,7 +272,7 @@ function TaskBoardCard(props: {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <StatusBadge status={waiting ? "waiting" : boardStatus} />
+        <StatusBadge status={waiting && boardStatus !== "review" ? "waiting" : boardStatus} />
         {props.activeRun?.status === "running" ? (
           <StatusBadge status={props.activeRun.status} />
         ) : null}

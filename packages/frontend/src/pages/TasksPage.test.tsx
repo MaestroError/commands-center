@@ -2052,6 +2052,19 @@ describe("TasksPage", () => {
     });
   });
 
+  it("keeps Review visible while a worker assignment is waiting", async () => {
+    mockFetch({
+      activeRunsPayload: [
+        { ...run, id: "worker-run", subtaskId: "assignment-1", status: "waiting" },
+      ],
+      taskPayload: { ...task, status: "review", latestRunId: "run-1" },
+    });
+    renderWithRouter(<TasksPage />, "/tasks");
+    const card = await screen.findByTestId("task-card-task-1");
+    expect(within(card).getByText("Review")).toBeInTheDocument();
+    expect(within(card).queryByText("Waiting")).not.toBeInTheDocument();
+  });
+
   it("shows waiting on the owner task card even when a worker is running", async () => {
     mockFetch({
       activeRunsPayload: [
