@@ -316,3 +316,15 @@ once in the concurrent frontend run and passed on the full focused rerun.
 Validation: cancellation interleaving regression failed before the fix;
 212 backend tests and 132 Tasks page tests passed. Final wait suite (46 tests),
 ESLint --fix, workspace typecheck and design-system audit also passed.
+
+## PR #219 finalization/cancellation race
+
+- [x] Reproduce timer cancellation after a reply turn enters Waiting but before
+      its sending reply is marked answered.
+- [x] With reuse-refactor approval, extract the existing atomic waiting-run/task
+      reconciliation and invoke it when cancellation or finalization removes work.
+- [x] Verify remaining continuations/assignments are preserved and run tests/lint.
+
+Validation: the interleaving regression failed before the fix. All 216 focused
+backend tests pass, including preservation of pending timers, replies and assignments.
+Targeted ESLint --fix and workspace typecheck passed.

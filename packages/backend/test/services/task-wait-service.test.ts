@@ -1,7 +1,7 @@
 import { createWaitToolDefinitions } from "../../src/mcp/cc-managed/groups/cc-default/tools/wait-tools.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { agents, task_runs, task_run_followups } from "../../src/db/schema/index.js";
+import { agents, task_runs, task_run_followups, task_subtasks } from "../../src/db/schema/index.js";
 import { createTaskService } from "../../src/services/task-service.js";
 import { createTaskWaitService } from "../../src/services/task-wait-service.js";
 import { createTaskReplyQueueService } from "../../src/services/task-reply-queue-service.js";
@@ -289,6 +289,62 @@ describe("scheduled task waits", () => {
     queue.cancel(reply.id, runId);
     expect((await tasks.getRunById(runId))?.needsHumanReview).toBe(true);
   });
+  it("reconciles a wait cancelled before the active reply is finalized", async () => {
+    const timer = schedule();
+    const run = await tasks.getRunById(runId);
+    const reply = await tasks.insertFollowup(run!, { body: "Check access now" });
+    database.client.db
+      .update(task_run_followups)
+      .set({ status: "sending" })
+      .where(eq(task_run_followups.id, reply.id))
+      .run();
+    await tasks.setRunStatus(runId, "completed");
+    queue.cancel(timer.id, runId);
+    await tasks.markFollowupAnswered(reply.id, {
+      answerBody: "Waiting for access",
+      answeredAt: at.toISOString(),
+    });
+    expect(await tasks.getRunById(runId)).toMatchObject({
+      status: "error",
+      needsHumanReview: true,
+    });
+    expect((await tasks.get(run!.taskId))?.status).toBe("review");
+  });
+  it.each(["timer", "reply", "assignment"] as const)(
+    "preserves waiting after finalization with a remaining %s",
+    async (remaining) => {
+      const timer = schedule();
+      const run = await tasks.getRunById(runId);
+      const reply = await tasks.insertFollowup(run!, { body: "Check access now" });
+      database.client.db
+        .update(task_run_followups)
+        .set({ status: "sending" })
+        .where(eq(task_run_followups.id, reply.id))
+        .run();
+      if (remaining === "reply") await tasks.insertFollowup(run!, { body: "Check again" });
+      if (remaining === "assignment") {
+        database.client.db
+          .insert(task_subtasks)
+          .values({
+            id: "pending-assignment",
+            task_id: run!.taskId,
+            owner_run_id: runId,
+            agent_id: "owner",
+            description: "Check access",
+            created_at: at,
+            updated_at: at,
+          })
+          .run();
+      }
+      await tasks.setRunStatus(runId, "completed");
+      if (remaining !== "timer") queue.cancel(timer.id, runId);
+      await tasks.markFollowupAnswered(reply.id, { answeredAt: at.toISOString() });
+      expect(await tasks.getRunById(runId)).toMatchObject({
+        status: "waiting",
+        needsHumanReview: false,
+      });
+    },
+  );
   it("accepts only one simultaneous scheduling request for a run", async () => {
     const results = await Promise.allSettled([
       Promise.resolve().then(() => schedule("drive_access", "concurrent-one")),
