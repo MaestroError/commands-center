@@ -161,6 +161,100 @@ describe("WorkspaceFilesTab", () => {
     expect(screen.queryByText("AGENTS.md")).not.toBeInTheDocument();
   });
 
+  it("toggles protected file visibility without refetching", async () => {
+    vi.mocked(api.getWorkspaceTree).mockResolvedValue([
+      { name: "AGENTS.md", path: "AGENTS.md", type: "file", isCritical: true },
+    ]);
+    const user = userEvent.setup();
+    renderWithRouter();
+    const toggle = await screen.findByRole("button", { name: "Show protected" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByText("AGENTS.md")).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(screen.getByText("AGENTS.md")).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Protected")).toBeInTheDocument();
+    expect(screen.queryByText("No files in workspace")).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(screen.queryByText("AGENTS.md")).not.toBeInTheDocument();
+    expect(api.getWorkspaceTree).toHaveBeenCalledTimes(1);
+  });
+
+  it("toggles protected children in an already expanded directory", async () => {
+    vi.mocked(api.getWorkspaceTree)
+      .mockResolvedValueOnce(rootNodes)
+      .mockResolvedValueOnce([
+        ...srcChildren,
+        { name: "protected.json", path: "src/protected.json", type: "file", isCritical: true },
+      ]);
+    const user = userEvent.setup();
+    renderWithRouter();
+    await user.click(await screen.findByText("src"));
+    await screen.findByText("index.ts");
+    const toggle = screen.getByRole("button", { name: "Show protected" });
+    await user.click(toggle);
+    expect(screen.getByText("protected.json")).toBeInTheDocument();
+    await user.click(toggle);
+    expect(screen.queryByText("protected.json")).not.toBeInTheDocument();
+    expect(screen.getByText("index.ts")).toBeInTheDocument();
+  });
+
+  it("keeps deletion disabled for visible protected files", async () => {
+    vi.mocked(api.getWorkspaceTree).mockResolvedValue([
+      { name: "AGENTS.md", path: "AGENTS.md", type: "file", isCritical: true },
+    ]);
+    const user = userEvent.setup();
+    renderWithRouter();
+    await user.click(await screen.findByRole("button", { name: "Show protected" }));
+    expect(screen.getByRole("button", { name: "Delete AGENTS.md" })).toBeDisabled();
+  });
+
+  it("honors the current visibility after an in-flight refresh finishes", async () => {
+    let finishRefresh!: (nodes: api.FileNode[]) => void;
+    const protectedNodes: api.FileNode[] = [
+      { name: "AGENTS.md", path: "AGENTS.md", type: "file", isCritical: true },
+    ];
+    vi.mocked(api.getWorkspaceTree)
+      .mockResolvedValueOnce(protectedNodes)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishRefresh = resolve;
+        }),
+      );
+    const user = userEvent.setup();
+    renderWithRouter();
+    const toggle = await screen.findByRole("button", { name: "Show protected" });
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Refresh files" }));
+    await user.click(toggle);
+    act(() => finishRefresh(protectedNodes));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Refresh files" })).toBeEnabled(),
+    );
+    expect(screen.queryByText("AGENTS.md")).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(screen.getByText("AGENTS.md")).toBeInTheDocument();
+  });
+
+  it("opens protected directories only while they are shown", async () => {
+    vi.mocked(api.getWorkspaceTree)
+      .mockResolvedValueOnce([
+        { name: ".opencode", path: ".opencode", type: "directory", isCritical: true },
+      ])
+      .mockResolvedValueOnce([
+        { name: "config.json", path: ".opencode/config.json", type: "file", isCritical: true },
+      ]);
+    const user = userEvent.setup();
+    renderWithRouter();
+    const toggle = await screen.findByRole("button", { name: "Show protected" });
+    await user.click(toggle);
+    await user.click(screen.getByText(".opencode"));
+    expect(await screen.findByText("config.json")).toBeInTheDocument();
+    await user.click(toggle);
+    expect(screen.queryByText(".opencode")).not.toBeInTheDocument();
+    expect(screen.queryByText("config.json")).not.toBeInTheDocument();
+  });
+
   it("highlights a file node when it is clicked", async () => {
     vi.mocked(api.getWorkspaceTree).mockResolvedValueOnce(rootNodes);
     const user = userEvent.setup();

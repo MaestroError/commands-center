@@ -7,6 +7,8 @@ import {
   FolderPlus,
   FolderSearch,
   RefreshCw,
+  Shield,
+  ShieldOff,
   Trash2,
 } from "lucide-react";
 import { useNavigate } from "react-router";
@@ -62,6 +64,7 @@ export function WorkspaceFilesTab({
   onAddArtifact,
 }: WorkspaceFilesTabProps) {
   const navigate = useNavigate();
+  const [showProtected, setShowProtected] = useState(false);
   const [roots, setRoots] = useState<FileNode[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -119,23 +122,20 @@ export function WorkspaceFilesTab({
         }),
       );
 
-      const visibleRootNodes = filterVisibleNodes(rootNodes);
       const nextChildrenByPath: Record<string, FileNode[]> = {};
-      const visiblePaths = new Set(visibleRootNodes.map((node) => node.path));
+      const visiblePaths = new Set(rootNodes.map((node) => node.path));
 
       for (const [path, children] of childEntries) {
         if (!children) {
           continue;
         }
 
-        const visibleChildren = filterVisibleNodes(children);
-
-        if (visibleChildren.length === 0) {
+        if (children.length === 0) {
           continue;
         }
 
-        nextChildrenByPath[path] = visibleChildren;
-        for (const child of visibleChildren) {
+        nextChildrenByPath[path] = children;
+        for (const child of children) {
           visiblePaths.add(child.path);
         }
       }
@@ -144,7 +144,7 @@ export function WorkspaceFilesTab({
         expanded.filter((path) => visiblePaths.has(path) && nextChildrenByPath[path] !== undefined),
       );
 
-      setRoots(visibleRootNodes);
+      setRoots(rootNodes);
       setChildrenByPath(nextChildrenByPath);
       setExpandedPaths(nextExpanded);
       setLoading(false);
@@ -226,7 +226,7 @@ export function WorkspaceFilesTab({
         setLoadingPaths((current) => new Set(current).add(path));
         try {
           const nodes = await getWorkspaceTree(agentId, path);
-          setChildrenByPath((current) => ({ ...current, [path]: filterVisibleNodes(nodes) }));
+          setChildrenByPath((current) => ({ ...current, [path]: nodes }));
         } finally {
           setLoadingPaths((current) => {
             const next = new Set(current);
@@ -397,6 +397,21 @@ export function WorkspaceFilesTab({
     [agentSlug, childrenByPath, handleMoveNode, refreshTree, roots],
   );
 
+  const visibleRoots = useMemo(
+    () => filterVisibleNodes(roots ?? [], showProtected),
+    [roots, showProtected],
+  );
+  const visibleChildrenByPath = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(childrenByPath).map(([path, nodes]) => [
+          path,
+          filterVisibleNodes(nodes, showProtected),
+        ]),
+      ),
+    [childrenByPath, showProtected],
+  );
+
   const content = useMemo(() => {
     if (loading) {
       return (
@@ -429,6 +444,8 @@ export function WorkspaceFilesTab({
           creating={creatingFolder}
           name={createFolderValue}
           refreshing={refreshing}
+          showProtected={showProtected}
+          onToggleProtected={() => setShowProtected((shown) => !shown)}
           onChange={setCreateFolderValue}
           onCreate={() => setCreatingFolder(true)}
           onCancel={() => {
@@ -438,16 +455,16 @@ export function WorkspaceFilesTab({
           onRefresh={() => void refreshTree()}
           onSubmit={() => void handleCreateFolder()}
         />
-        {!roots || roots.length === 0 ? (
+        {visibleRoots.length === 0 ? (
           <div className="px-4 py-8 text-center text-sm text-text-secondary">
             No files in workspace
           </div>
         ) : (
-          roots.map((node) => (
+          visibleRoots.map((node) => (
             <TreeNode
               key={node.path}
               actionBusyKey={actionBusyKey}
-              childrenByPath={childrenByPath}
+              childrenByPath={visibleChildrenByPath}
               depth={0}
               dropTargetPath={dropTargetPath}
               expandedPaths={expandedPaths}
@@ -472,7 +489,6 @@ export function WorkspaceFilesTab({
   }, [
     actionBusyKey,
     artifactStatus,
-    childrenByPath,
     createFolderValue,
     creatingFolder,
     dropTargetPath,
@@ -491,7 +507,9 @@ export function WorkspaceFilesTab({
     pendingArtifactPaths,
     refreshing,
     refreshTree,
-    roots,
+    visibleRoots,
+    visibleChildrenByPath,
+    showProtected,
     selectedPath,
     toggleDirectory,
   ]);
@@ -603,18 +621,27 @@ function TreeNode(props: TreeNodeProps) {
         >
           {isDir ? (
             <>
-              <span className="text-text-secondary w-3 text-center text-[14px]">
+              <span className="text-text-secondary w-3 shrink-0 text-center text-[14px]">
                 {isLoading ? "…" : isExpanded ? "▾" : "▸"}
               </span>
               <Folder aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
             </>
           ) : (
             <>
-              <span className="w-3" />
+              <span className="w-3 shrink-0" />
               <File aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
             </>
           )}
-          <span className="truncate">{node.name}</span>
+          <span className="min-w-0 truncate">{node.name}</span>
+          {isCritical ? (
+            <span
+              aria-label="Protected"
+              className="shrink-0 rounded-full border border-warning-border bg-warning-surface p-0.5 text-warning-foreground"
+              title={node.criticalReason ?? "Protected"}
+            >
+              <Shield aria-hidden="true" className="h-3 w-3" />
+            </span>
+          ) : null}
         </button>
         <button
           aria-label={`Show ${node.name} in file manager`}
@@ -713,6 +740,8 @@ function CreateFolderRow(props: {
   name: string;
   busy: boolean;
   refreshing: boolean;
+  showProtected: boolean;
+  onToggleProtected: () => void;
   onCreate: () => void;
   onCancel: () => void;
   onChange: (value: string) => void;
@@ -722,6 +751,21 @@ function CreateFolderRow(props: {
   if (!props.creating) {
     return (
       <div className="mb-1 flex items-center gap-2 px-1 py-0.5">
+        <button
+          aria-label="Show protected"
+          aria-pressed={props.showProtected}
+          className={`inline-flex h-6 w-6 items-center justify-center rounded transition hover:bg-surface-elevated ${props.showProtected ? "text-accent" : "text-text-secondary"}`}
+          data-testid="chat-show-protected-files"
+          onClick={props.onToggleProtected}
+          title={props.showProtected ? "Hide protected files" : "Show protected files"}
+          type="button"
+        >
+          {props.showProtected ? (
+            <ShieldOff aria-hidden="true" className="h-3.5 w-3.5" />
+          ) : (
+            <Shield aria-hidden="true" className="h-3.5 w-3.5" />
+          )}
+        </button>
         <button
           aria-busy={props.refreshing}
           aria-label={props.refreshing ? "Refreshing files" : "Refresh files"}
@@ -788,8 +832,8 @@ function hasTransferPayload(event: React.DragEvent<HTMLElement>): boolean {
   );
 }
 
-function filterVisibleNodes(nodes: FileNode[]): FileNode[] {
-  return nodes.filter((node) => !node.isCritical);
+function filterVisibleNodes(nodes: FileNode[], showProtected: boolean): FileNode[] {
+  return showProtected ? nodes : nodes.filter((node) => !node.isCritical);
 }
 
 function findNodeByPath(
