@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,6 +79,33 @@ function makeFile(content: string, name: string, type: string): File {
 }
 
 describe("WorkspaceFilesTab drag and drop", () => {
+  it.each(["upload", "move"] as const)(
+    "rejects a %s dropped onto a protected directory",
+    async (kind) => {
+      vi.mocked(api.getWorkspaceTree).mockResolvedValue([
+        ...rootNodes,
+        { name: ".opencode", path: ".opencode", type: "directory", isCritical: true },
+      ]);
+      const user = userEvent.setup();
+      renderTab();
+      await user.click(await screen.findByRole("button", { name: "Show protected" }));
+      const target = screen.getByText(".opencode");
+      const dataTransfer = makeDataTransfer(
+        kind === "move"
+          ? { workspacePath: "README.md" }
+          : { files: [makeFile("data", "upload.txt", "text/plain")] },
+      );
+      await act(async () => {
+        fireEvent.dragEnter(target, { dataTransfer });
+        fireEvent.dragOver(target, { dataTransfer });
+        fireEvent.drop(target, { dataTransfer });
+        await Promise.resolve();
+      });
+      expect(api.uploadFileManagerEntries).not.toHaveBeenCalled();
+      expect(api.moveFileManagerEntry).not.toHaveBeenCalled();
+    },
+  );
+
   it("moves a dragged file into a directory", async () => {
     const user = userEvent.setup();
     vi.mocked(api.getWorkspaceTree)
