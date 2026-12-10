@@ -578,6 +578,12 @@ function TreeNode(props: TreeNodeProps) {
           }
         }}
         onDragEnter={(event) => {
+          if (isDir && isCritical) {
+            event.preventDefault();
+            event.stopPropagation();
+            props.onDragTargetChange(null);
+            return;
+          }
           if (canAcceptDrop && hasTransferPayload(event)) {
             event.preventDefault();
             props.onDragTargetChange(node.path);
@@ -589,12 +595,24 @@ function TreeNode(props: TreeNodeProps) {
           }
         }}
         onDragOver={(event) => {
+          if (isDir && isCritical) {
+            event.preventDefault();
+            event.stopPropagation();
+            props.onDragTargetChange(null);
+            return;
+          }
           if (canAcceptDrop && hasTransferPayload(event)) {
             event.preventDefault();
             props.onDragTargetChange(node.path);
           }
         }}
         onDrop={(event) => {
+          if (isDir && isCritical) {
+            event.preventDefault();
+            event.stopPropagation();
+            props.onDragTargetChange(null);
+            return;
+          }
           props.onDragTargetChange(null);
           if (canAcceptDrop) {
             void props.onDropExternalFiles(event, node.path);

@@ -38,3 +38,12 @@ Pre-PR validation: 36 focused component/drag-drop tests and the Chromium
 layout regression passed. The browser test measures filename alignment and
 checks protection badges, disabled deletion, and visibility toggling.
 ESLint --fix, workspace typecheck and design-system audit passed.
+
+## PR review: protected directory drops
+
+- [x] Reproduce external uploads and internal moves bubbling to the root.
+- [x] Consume protected-directory drag-enter, drag-over and drop events.
+- [x] Run regression tests, lint and type checks; push and resolve the thread.
+
+Review validation: upload and move regressions both failed before the guard.
+All 38 focused tests, ESLint --fix and workspace typecheck pass.
